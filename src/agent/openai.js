@@ -188,6 +188,16 @@ function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAva
     - Only describe supplementary facts returned as verified.
     - An empty supplemental result means no approved answer
       is available for that topic.
+    - If supplemental information is empty, do not assume the
+      feature exists or does not exist.
+    - Distinguish an unverified feature's existence from an
+      existing feature whose individual details are unknown.
+    - For example, if Detroit garage knowledge is empty,
+      do not claim Detroit has a garage. Say its garage
+      availability and features have not been verified.
+    - An unknown garage opener does not establish that a
+      garage exists.
+    - Never borrow an amenity from another rental property.
     - Never convert a missing fact into a plausible guess.
     - Owner-confirmed property details and public neighborhood
       information have different sources and must not be conflated.
