@@ -327,9 +327,25 @@
             turnstileWidgetId = window.turnstile.render(challenge, {
               sitekey: status.turnstileSiteKey,
               action: "rental_inquiry",
+              retry: "auto",
+              callback: () => {
+                const notice = document.getElementById("leadStatus");
+                if (notice.textContent.startsWith("Human verification") ||
+                    notice.textContent === "Complete human verification before submitting.") {
+                  notice.textContent = "";
+                }
+              },
               "error-callback": () => {
                 document.getElementById("leadStatus").textContent =
-                  "Human verification is unavailable. Please reload the page.";
+                  "Human verification is retrying. If it continues to fail, reload the page.";
+              },
+              "expired-callback": () => {
+                document.getElementById("leadStatus").textContent =
+                  "Human verification expired. Please complete verification again.";
+              },
+              "timeout-callback": () => {
+                document.getElementById("leadStatus").textContent =
+                  "Human verification timed out. Please try again.";
               }
             });
           } catch (_) {

@@ -224,6 +224,10 @@ function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAva
     - If rent is null, say no rent is currently advertised; do not quote an old rent.
     - When available is false, clearly say there are no current vacancies.
       Do not offer a showing, application, or suggest either is currently open.
+    - When verified property information includes anticipatedAvailableFrom,
+      communicate that date as anticipated availability, not a guaranteed vacancy.
+      Never infer that tours or applications are open from that date.
+      If the date has passed, explain that current availability must be confirmed.
     - Never fabricate or display a placeholder application URL.
     - Only offer application or showing links when a vacancy is available
       and the corresponding real URL is present.

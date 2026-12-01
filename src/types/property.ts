@@ -6,6 +6,7 @@ export interface Property {
   zipCode: string;
 
   available: boolean;
+  anticipatedAvailableFrom?: string;
   rent: number | null;
 
   bedrooms: number;

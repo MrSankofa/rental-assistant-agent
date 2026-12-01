@@ -9,6 +9,7 @@ export const properties: Record<string, Property> = {
     zipCode: "",
 
     available: false,
+    anticipatedAvailableFrom: "2026-12-25",
     rent: null, // No active vacancy or advertised rent.
 
     bedrooms: 3,
@@ -34,7 +35,7 @@ export const properties: Record<string, Property> = {
     available: true,
 
   
-    rent: 1500,
+    rent: 1550,
 
     bedrooms: 3,
     bathrooms: 1,

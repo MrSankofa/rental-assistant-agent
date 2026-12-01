@@ -75,3 +75,56 @@ test("defers Turnstile until its parent form is visible", () => {
     "if (contactIntakeTurn.hidden || contactIntake.hidden) return;"
   );
 });
+
+describe("Turnstile recovery lifecycle", () => {
+  function loadOptions() {
+    const match = html.match(
+      /window\.turnstile\.render\(challenge, (\{[\s\S]*?\n              \}|\{[\s\S]*?\n            \})\);/
+    );
+
+    expect(match).not.toBeNull();
+
+    const leadStatus = {textContent: ""};
+    const document = {
+      getElementById: jest.fn(() => leadStatus)
+    };
+
+    const options = new Function(
+      "status", "document",
+      "return (" + match[1] + ");"
+    )({turnstileSiteKey:"test-site-key"}, document);
+
+    return {options, leadStatus};
+  }
+
+  test("successful retry clears stale verification error", () => {
+    const {options, leadStatus} = loadOptions();
+
+    options["error-callback"]("600010");
+    expect(leadStatus.textContent).not.toBe("");
+
+    options.callback("fictional-token");
+    expect(leadStatus.textContent).toBe("");
+  });
+
+  test("expiration is recoverable", () => {
+    const {options, leadStatus} = loadOptions();
+
+    options["expired-callback"]();
+    expect(leadStatus.textContent).not.toBe("");
+
+    options.callback("fictional-token");
+    expect(leadStatus.textContent).toBe("");
+  });
+
+  test("success preserves unrelated submission errors", () => {
+    const {options, leadStatus} = loadOptions();
+
+    leadStatus.textContent = "We could not save your inquiry.";
+    options.callback("fictional-token");
+
+    expect(leadStatus.textContent).toBe(
+      "We could not save your inquiry."
+    );
+  });
+});
