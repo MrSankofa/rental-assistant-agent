@@ -1,0 +1,274 @@
+"use strict";
+
+const crypto = require("crypto");
+const {StoreConflict} = require("./storage");
+
+const fail = (status, message) =>
+  Object.assign(new Error(message), {status});
+
+const hash = value => crypto
+  .createHash("sha256")
+  .update(value)
+  .digest("hex")
+  .slice(0, 40);
+
+const scopes = new Set([
+  "rental-staging",
+  "rental-live"
+]);
+
+function normalizeIdentity(input) {
+  if (!input ||
+      typeof input.value !== "string") {
+    throw fail(400, "Invalid identity");
+  }
+
+  let value = input.value.trim();
+
+  if (input.type === "email") {
+    value = value.toLowerCase();
+
+    if (value.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+      throw fail(400, "Invalid email identity");
+    }
+
+    return {type: "email", value};
+  }
+
+  if (input.type === "phone") {
+    value = value.replace(/[\s().-]/g, "");
+
+    if (!/^\+?[0-9]{10,15}$/.test(value)) {
+      throw fail(400, "Invalid phone identity");
+    }
+
+    return {type: "phone", value};
+  }
+
+  if (input.type === "external") {
+    if (typeof input.source !== "string" ||
+        !input.source.trim() ||
+        input.source.length > 80 ||
+        !value || value.length > 300) {
+      throw fail(400, "Invalid external identity");
+    }
+
+    return {
+      type: "external",
+      source: input.source.trim(),
+      value
+    };
+  }
+
+  throw fail(400, "Unsupported identity type");
+}
+
+function identityId(scope, input) {
+  if (!scopes.has(scope)) {
+    throw fail(400, "Invalid identity scope");
+  }
+
+  const identity = normalizeIdentity(input);
+
+  return "ci_" + hash(JSON.stringify([
+    scope,
+    identity.type,
+    identity.source || "",
+    identity.value
+  ]));
+}
+
+function authorize(crm, actor) {
+  if (!crm?.store ||
+      !scopes.has(crm.scope) ||
+      !/^staff:accounts\.google\.com:[0-9]{6,30}$/
+        .test(actor || "")) {
+    throw fail(403, "Authorized staff required");
+  }
+}
+
+async function resolveIdentity(crm, input) {
+  const identity = normalizeIdentity(input);
+  const id = identityId(crm.scope, identity);
+
+  const registered = await crm.store.get(
+    "contactidentities", id
+  );
+
+  if (registered) {
+    if (registered.value.scope !== crm.scope ||
+        registered.value.revokedAt ||
+        registered.value.type !== identity.type) {
+      throw fail(409, "Identity requires reconciliation");
+    }
+
+    const contact = await crm.store.get(
+      "contacts",
+      registered.value.contactId
+    );
+
+    if (!contact) {
+      throw fail(409, "Identity contact unavailable");
+    }
+
+    return {
+      contactId: registered.value.contactId,
+      origin: "registry"
+    };
+  }
+
+  if (identity.type === "external") {
+    return null;
+  }
+
+  const contactId = "c_" + hash(
+    crm.scope + "|" + identity.value
+  );
+
+  const legacy = await crm.store.get(
+    "contacts", contactId
+  );
+
+  if (!legacy) return null;
+
+  const currentValue = legacy.value[identity.type];
+
+  if (typeof currentValue !== "string" ||
+      !currentValue) {
+    throw fail(409, "Legacy identity requires review");
+  }
+
+  const current = normalizeIdentity({
+    type: identity.type,
+    value: currentValue
+  });
+
+  if (current.value !== identity.value) {
+    throw fail(409, "Legacy identity requires review");
+  }
+
+  return {
+    contactId,
+    origin: "legacy"
+  };
+}
+
+// This is an internal staff-only primitive.
+// Identity claims are not proof of prospect authentication.
+async function claimIdentity(
+  crm, input, contactId, {actor} = {}
+) {
+  authorize(crm, actor);
+
+  if (!/^c_[0-9a-f]{40}$/.test(contactId || "")) {
+    throw fail(400, "Invalid contact reference");
+  }
+
+  const identity = normalizeIdentity(input);
+  const id = identityId(crm.scope, identity);
+
+  const contact = await crm.store.get(
+    "contacts", contactId
+  );
+
+  if (!contact) {
+    throw fail(404, "Contact not found");
+  }
+
+  if (contact.value.archivedAt) {
+    throw fail(409, "Restore contact first");
+  }
+
+  // A claim cannot add a new email or phone to a contact.
+  // Contact editing must coordinate that change atomically.
+  if (identity.type !== "external") {
+    const current = contact.value[identity.type];
+
+    if (!current ||
+        normalizeIdentity({
+          type: identity.type,
+          value: current
+        }).value !== identity.value) {
+      throw fail(409, "Contact information mismatch");
+    }
+  }
+
+  const existing = await resolveIdentity(
+    crm, identity
+  );
+
+  if (existing && existing.contactId !== contactId) {
+    throw fail(409, "Identity already assigned");
+  }
+
+  if (existing?.origin === "registry") {
+    return {contactId, created: false};
+  }
+
+  const now = new Date().toISOString();
+
+  const auditId = crypto
+    .randomBytes(16)
+    .toString("hex");
+
+  try {
+    await crm.store.commit([
+      {
+        operation: "create",
+        collection: "contactidentities",
+        id,
+        value: {
+          id,
+          scope: crm.scope,
+          contactId,
+          type: identity.type,
+          source: identity.source || "",
+          createdAt: now,
+          createdBy: actor,
+          revokedAt: null
+        }
+      },
+      {
+        operation: "create",
+        collection: "audits",
+        id: auditId,
+        value: {
+          id: auditId,
+          scope: crm.scope,
+          actor,
+          type: "contact-identity-claimed",
+          entityId: contactId,
+          details: {
+            identityType: identity.type,
+            identityId: id
+          },
+          at: now
+        }
+      }
+    ]);
+  } catch (error) {
+    if (!(error instanceof StoreConflict)) {
+      throw error;
+    }
+
+    const winner = await resolveIdentity(
+      crm, identity
+    );
+
+    if (winner?.contactId === contactId) {
+      return {contactId, created: false};
+    }
+
+    throw fail(409, "Identity requires reconciliation");
+  }
+
+  return {contactId, created: true};
+}
+
+module.exports = {
+  normalizeIdentity,
+  identityId,
+  resolveIdentity,
+  claimIdentity
+};
