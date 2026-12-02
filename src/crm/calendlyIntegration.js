@@ -4,8 +4,10 @@ const { authenticateCalendlyWebhook } =
   require("../http/calendlyAdapter");
 const { resolveCalendlyBooking } =
   require("./calendlyResolver");
-const { verifyCalendlyOwnership } =
-  require("./calendlyOwnership");
+const {
+  verifyCalendlyOwnership,
+  verifyApprovedCalendlyOwnership
+} = require("./calendlyOwnership");
 
 const fail = (message) =>
   Object.assign(new Error(message), { status: 503 });
@@ -20,6 +22,7 @@ async function inspectCalendlyWebhook({
   signingKey,
   expectedEventTypeUri,
   expectedHostUri,
+  useApprovedRegistry = false,
   fetchProviderResources,
   loadCrmCandidates,
   now = Date.now()
@@ -46,11 +49,15 @@ async function inspectCalendlyWebhook({
     throw fail("Trusted Calendly records unavailable");
   }
 
-  const ownership = verifyCalendlyOwnership({
-    scheduledEvent: provider.scheduledEvent,
-    expectedEventTypeUri,
-    expectedHostUri
-  });
+  const ownership = useApprovedRegistry
+    ? verifyApprovedCalendlyOwnership({
+        scheduledEvent:provider.scheduledEvent
+      })
+    : verifyCalendlyOwnership({
+        scheduledEvent:provider.scheduledEvent,
+        expectedEventTypeUri,
+        expectedHostUri
+      });
 
   if (!ownership.verified) {
     return {
@@ -64,7 +71,10 @@ async function inspectCalendlyWebhook({
   }
 
   const candidates = await loadCrmCandidates({
-    email: provider.invitee.email
+    email: provider.invitee.email,
+    ...(useApprovedRegistry
+      ? {propertyId:ownership.propertyId}
+      : {})
   });
 
   if (!candidates ||
@@ -80,7 +90,12 @@ async function inspectCalendlyWebhook({
     invitee: provider.invitee,
     contacts: candidates.contacts,
     engagements: candidates.engagements,
-    expectedEventTypeUri
+    expectedEventTypeUri:useApprovedRegistry
+      ? ownership.eventTypeUri
+      : expectedEventTypeUri,
+    ...(useApprovedRegistry
+      ? {propertyId:ownership.propertyId}
+      : {})
   });
 
   // Derived exclusively from the Calendly API response, not the

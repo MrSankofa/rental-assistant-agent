@@ -1,5 +1,9 @@
 "use strict";
 
+const { getApprovedEvent } =
+  require("./calendlyEventRegistry");
+
+
 const EVENT_TYPE =
   /^https:\/\/api\.calendly\.com\/event_types\/[A-Za-z0-9-]+$/;
 
@@ -57,4 +61,38 @@ function verifyCalendlyOwnership({
   };
 }
 
-module.exports = { verifyCalendlyOwnership };
+
+// Registry-aware entry point. Event ownership is resolved
+// exclusively from application-controlled configuration.
+function verifyApprovedCalendlyOwnership({
+  scheduledEvent
+}) {
+  const approved = getApprovedEvent(
+    scheduledEvent?.event_type
+  );
+
+  if (!approved) {
+    return {
+      verified:false,
+      reason:"unrecognized-event-type"
+    };
+  }
+
+  const ownership = verifyCalendlyOwnership({
+    scheduledEvent,
+    expectedEventTypeUri:approved.eventTypeUri,
+    expectedHostUri:approved.hostUri
+  });
+
+  if (!ownership.verified) return ownership;
+
+  return {
+    ...ownership,
+    propertyId:approved.propertyId
+  };
+}
+
+module.exports = {
+  verifyCalendlyOwnership,
+  verifyApprovedCalendlyOwnership
+};

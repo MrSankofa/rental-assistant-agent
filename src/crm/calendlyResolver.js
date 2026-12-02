@@ -1,5 +1,9 @@
 "use strict";
 
+const { getApprovedEvent } =
+  require("./calendlyEventRegistry");
+
+
 // Internal, read-only resolver.
 // Caller must authenticate the webhook and retrieve both provider
 // resources using trusted Calendly API credentials.
@@ -10,7 +14,8 @@ function resolveCalendlyBooking({
   invitee,
   engagements,
   contacts,
-  expectedEventTypeUri
+  expectedEventTypeUri,
+  propertyId
 }) {
   const review = reason => ({
     resolved: false,
@@ -37,6 +42,20 @@ function resolveCalendlyBooking({
       !/^https:\/\/api\.calendly\.com\/event_types\/[A-Za-z0-9-]+$/.test(expectedEventTypeUri) ||
       scheduledEvent.event_type !== expectedEventTypeUri) {
     return review("unrecognized-event-type");
+  }
+
+  // Explicit multi-property calls must match the approved registry.
+  // Existing callers retain the legacy Dearborn Heights contract.
+  const targetProperty = propertyId === undefined
+    ? "ziegler"
+    : propertyId;
+
+  if (propertyId !== undefined) {
+    const approved = getApprovedEvent(expectedEventTypeUri);
+
+    if (!approved || approved.propertyId !== targetProperty) {
+      return review("property-event-mismatch");
+    }
   }
 
   if (scheduledEvent.uri !== normalized.scheduledEventUri ||
@@ -81,7 +100,7 @@ function resolveCalendlyBooking({
   const matchingEngagements = engagements.filter(engagement =>
     engagement?.contactId === matchingContacts[0].id &&
     engagement?.domain === "rental" &&
-    engagement?.targetId === "ziegler" &&
+    engagement?.targetId === targetProperty &&
     engagement?.stage === "TOUR_OFFERED"
   );
 
@@ -96,7 +115,7 @@ function resolveCalendlyBooking({
       type: normalized.type,
       inviteeId: normalized.inviteeId,
       engagementId: matchingEngagements[0].id,
-      propertyId: "ziegler",
+      propertyId: targetProperty,
       email,
       startsAt,
       endsAt
