@@ -150,6 +150,47 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
   section{padding:14px}
   .staff-prospect-card{padding:14px}
 }
+
+/* Staff Communication Center */
+.communication-controls {
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  max-width:800px;
+}
+.communication-controls > label {
+  font-weight:bold;
+}
+.communication-controls select,
+.communication-controls textarea {
+  box-sizing:border-box;
+  width:100%;
+  font:inherit;
+  padding:10px;
+  border:1px solid #aab5c4;
+  border-radius:6px;
+}
+.communication-controls textarea {
+  resize:vertical;
+  min-height:180px;
+  line-height:1.5;
+}
+.communication-controls p {
+  margin:4px 0;
+}
+.communication-confirm {
+  display:flex;
+  align-items:flex-start;
+  gap:10px;
+  line-height:1.5;
+}
+.communication-confirm input {
+  flex:none;
+  margin-top:4px;
+}
+.communication-secondary {
+  background:#4b5563;
+}
 </style></head>
 <body><main>
 <header><h1>Rental Assistant | Staff CRM</h1>
@@ -331,6 +372,69 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
      role="status" aria-live="polite"></p>
 </section>
 
+
+<section id="communicationCenter">
+  <h2>Communication Center</h2>
+
+  <p class="muted">
+    Select a platform and response template.
+    Customize the message before copying.
+    Nothing is sent automatically.
+  </p>
+
+  <div class="communication-controls">
+    <label for="communicationPlatform">Platform</label>
+
+    <select id="communicationPlatform">
+      <option value="Zillow">Zillow</option>
+      <option value="Facebook Marketplace">
+        Facebook Marketplace
+      </option>
+      <option value="Airbnb">Airbnb</option>
+    </select>
+
+    <p id="communicationGuidance" class="muted"></p>
+
+    <label for="communicationTemplate">
+      Response template
+    </label>
+
+    <select id="communicationTemplate"></select>
+
+    <label for="communicationDraft">
+      Customize response
+    </label>
+
+    <textarea id="communicationDraft"
+      rows="9" maxlength="4000"
+      autocomplete="off" spellcheck="true"></textarea>
+
+    <div id="communicationHandoff" hidden>
+      <label class="communication-confirm">
+        <input type="checkbox"
+          id="communicationHandoffConfirmed">
+        I have verified that this external link is
+        permitted in the current platform conversation.
+      </label>
+    </div>
+
+    <div class="toolbar">
+      <button id="communicationReset"
+        type="button" class="communication-secondary">
+        Reset template
+      </button>
+
+      <button id="communicationCopy"
+        type="button" disabled>
+        Copy response
+      </button>
+    </div>
+
+    <p id="communicationStatus"
+      role="status" aria-live="polite"></p>
+  </div>
+</section>
+
 <section><h2>Prospect pipeline</h2>
 <div class="filters">
 <label>Property
@@ -381,7 +485,9 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
     <button id="leaseDownload" type="button" hidden>Download approved DOCX</button>
   </div>
 </section>
-</main><script>
+</main>
+<script src="/api/staff/message-templates.js"></script>
+<script>
 const q=id=>document.getElementById(id);
 const stamp=x=>x?new Date(x).toLocaleString():"";
 const propertyName=id=>({
@@ -1810,5 +1916,8 @@ q("generate").addEventListener("click",async()=>{try{
  const r=await json("/api/staff/followups/run",{method:"POST"});
  await reload();message("Follow-up check complete. "+r.created+" new tasks; "+r.alreadyExists+" already queued.");
 }catch(e){message(e.message);}});
+if (typeof StaffMessageTemplates !== "undefined") {
+  StaffMessageTemplates.mount(document,navigator);
+}
 reload();
 </script></body></html>

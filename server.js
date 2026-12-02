@@ -195,6 +195,18 @@ const server = http.createServer(async (req, res) => {
       fs.createReadStream(path.join(__dirname,"public","staff.html")).pipe(res);
       return;
     }
+    if (req.method === "GET" &&
+        pathname === "/api/staff/message-templates.js") {
+      res.writeHead(200,{
+        "Content-Type":"application/javascript; charset=utf-8",
+        "Cache-Control":"private, no-store",
+        "X-Content-Type-Options":"nosniff"
+      });
+      fs.createReadStream(
+        path.join(__dirname,"public","staff-message-templates.js")
+      ).pipe(res);
+      return;
+    }
     if (req.method === "GET" && pathname === "/api/staff/identity") {
       if (!liveStaffMode) {
         sendJson(res,404,{error:"Not found"});
