@@ -167,6 +167,163 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
 <p class="muted">Manage official Zillow application links. Changes do not send email or approve existing invitations.</p>
 <div id="propertyApplicationLinks" class="staff-task-grid"></div>
 </section>
+
+<section id="ownerProspectSection" hidden>
+  <h2>Prospect management</h2>
+
+  <p class="muted">
+    Acceptance mode: fictional staging records only.
+    Use a name beginning with Fictional and an
+    @example.test email address. Phone numbers are
+    disabled during staging acceptance.
+  </p>
+
+  <p class="muted">
+    Saving a prospect does not send email or SMS.
+  </p>
+
+  <details id="ownerAddProspectPanel">
+    <summary>Add prospect</summary>
+
+    <form id="ownerAddProspectForm"
+          class="staff-milestone-form"
+          style="max-width:700px;margin-top:16px">
+
+      <label for="ownerProspectName">Full name</label>
+      <input id="ownerProspectName"
+             required maxlength="100"
+             placeholder="Fictional Prospect">
+
+      <label for="ownerProspectEmail">
+        Email address (optional)
+      </label>
+      <input id="ownerProspectEmail"
+             type="email" maxlength="254"
+             placeholder="fictional@example.test">
+
+      <label for="ownerProspectPhone">
+        Phone number
+      </label>
+      <input id="ownerProspectPhone"
+             type="tel" maxlength="32" disabled
+             placeholder="Disabled in staging">
+
+      <label for="ownerProspectProperty">Property</label>
+      <select id="ownerProspectProperty" required>
+        <option value="ziegler">Dearborn Heights</option>
+        <option value="virginia">Detroit</option>
+      </select>
+
+      <label for="ownerProspectSource">Inquiry source</label>
+      <select id="ownerProspectSource" required>
+        <option value="Zillow">Zillow</option>
+        <option value="Facebook Marketplace">Facebook Marketplace</option>
+        <option value="Furnished Finder">Furnished Finder</option>
+        <option value="Craigslist">Craigslist</option>
+        <option value="Airbnb">Airbnb</option>
+        <option value="Phone">Phone</option>
+        <option value="Email">Email</option>
+        <option value="Referral">Referral</option>
+        <option value="Other">Other</option>
+      </select>
+
+      <label for="ownerProspectReference">
+        External inquiry reference
+      </label>
+      <input id="ownerProspectReference"
+             maxlength="300"
+             placeholder="fictional-zillow-inquiry-001">
+
+      <p class="muted">
+        Required when no email or phone is provided.
+        Use a fictional conversation reference,
+        not a password or access token.
+      </p>
+
+      <label for="ownerProspectInterest">Interest</label>
+      <select id="ownerProspectInterest" required>
+        <option value="General inquiry">General inquiry</option>
+        <option value="Tour inquiry">Tour inquiry</option>
+        <option value="Application information">Application information</option>
+        <option value="Human follow-up">Human follow-up</option>
+      </select>
+
+      <label for="ownerProspectNotes">
+        Staff notes (optional)
+      </label>
+      <textarea id="ownerProspectNotes"
+                maxlength="2000" rows="3"></textarea>
+
+      <label>
+        <input type="checkbox"
+               id="ownerProspectRecording" required>
+        I confirm this fictional inquiry may be recorded.
+      </label>
+
+      <button id="ownerProspectSave" type="submit">
+        Save prospect
+      </button>
+    </form>
+  </details>
+
+  <details id="ownerEditProspectPanel">
+    <summary>Edit contact</summary>
+
+    <div class="staff-milestone-form"
+         style="max-width:700px;margin-top:16px">
+
+      <label for="ownerEditSelection">Select prospect</label>
+      <select id="ownerEditSelection">
+        <option value="">Choose a prospect</option>
+      </select>
+
+      <button id="ownerLoadContact" type="button">
+        Load contact
+      </button>
+
+      <form id="ownerEditContactForm"
+            class="staff-milestone-form" hidden>
+
+        <label for="ownerEditName">Full name</label>
+        <input id="ownerEditName"
+               required maxlength="100">
+
+        <label for="ownerEditEmail">Email</label>
+        <input id="ownerEditEmail"
+               type="email" maxlength="254">
+
+        <label for="ownerEditPhone">Phone</label>
+        <input id="ownerEditPhone"
+               type="tel" maxlength="32" disabled>
+
+        <p class="muted">
+          Contact identity and rental history are preserved.
+          Changing communication details does not establish
+          new communication consent.
+        </p>
+
+        <label>
+          <input id="ownerEditConfirmed"
+                 type="checkbox" required>
+          I confirm the contact information is correct.
+        </label>
+
+        <button id="ownerEditSave" type="submit">
+          Save changes
+        </button>
+
+        <button id="ownerEditCancel" type="button">
+          Cancel edit
+        </button>
+
+      </form>
+    </div>
+  </details>
+
+  <p id="ownerProspectMessage"
+     role="status" aria-live="polite"></p>
+</section>
+
 <section><h2>Prospect pipeline</h2>
 <div class="filters">
 <label>Property
@@ -227,10 +384,262 @@ const propertyName=id=>({
 function cell(row,text){const td=document.createElement("td");td.textContent=String(text??"");row.appendChild(td);return td;}
 async function json(url,options){const r=await fetch(url,{cache:"no-store",...options});const d=await r.json();if(!r.ok)throw Error(d.error||"Request failed");return d;}
 function message(text){q("message").textContent=text;}
+
+let ownerContactSelection = null;
+let ownerProspectsAvailable = false;
+let ownerContactLoadSequence = 0;
+
+function ownerProspectMessage(value) {
+  q("ownerProspectMessage").textContent = value;
+}
+
+function clearOwnerContactEdit() {
+  ownerContactLoadSequence++;
+  ownerContactSelection = null;
+
+  q("ownerEditContactForm").reset();
+  q("ownerEditName").value = "";
+  q("ownerEditEmail").value = "";
+  q("ownerEditPhone").value = "";
+  q("ownerEditContactForm").hidden = true;
+}
+
+function ownerProspectAvailability(data) {
+  const enabled = data.ownerProspectsEnabled === true;
+
+  ownerProspectsAvailable = enabled;
+  q("ownerProspectSection").hidden = !enabled;
+
+  clearOwnerContactEdit();
+
+  const selection = q("ownerEditSelection");
+  selection.replaceChildren(
+    new Option("Choose a prospect","")
+  );
+
+  if (!enabled) {
+    q("ownerAddProspectForm").reset();
+    return;
+  }
+
+  for (const engagement of (data.pipeline || [])) {
+    if (!engagement.contact ||
+        !/^e_[a-f0-9]{40}$/.test(engagement.id || "")) {
+      continue;
+    }
+
+    const label = [
+      engagement.contact.name || "Unnamed prospect",
+      propertyName(engagement.property),
+      engagement.contact.email || "No email"
+    ].join(" | ");
+
+    const option = document.createElement("option");
+    option.value = engagement.id;
+    option.textContent = label;
+
+    selection.appendChild(option);
+  }
+}
+
+q("ownerAddProspectForm").addEventListener(
+  "submit", async event => {
+    event.preventDefault();
+
+    if (!ownerProspectsAvailable) return;
+
+    const form = q("ownerAddProspectForm");
+
+    if (!form.reportValidity()) return;
+
+    const body = {
+      name:q("ownerProspectName").value.trim(),
+      email:q("ownerProspectEmail").value.trim(),
+      phone:"",
+      source:q("ownerProspectSource").value,
+      externalReference:q("ownerProspectReference").value.trim(),
+      targetId:q("ownerProspectProperty").value,
+      interest:q("ownerProspectInterest").value,
+      notes:q("ownerProspectNotes").value.trim(),
+      recordingConfirmed:q("ownerProspectRecording").checked
+    };
+
+    if (!body.email && !body.externalReference) {
+      ownerProspectMessage(
+        "Provide an email or external inquiry reference."
+      );
+      return;
+    }
+
+    const save = q("ownerProspectSave");
+    if (save.disabled) return;
+
+    save.disabled = true;
+
+    ownerProspectMessage("Saving prospect...");
+
+    try {
+      const result = await json("/api/staff/prospects", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(body)
+      });
+
+      form.reset();
+
+      await reload();
+
+      ownerProspectMessage(
+        result.engagementCreated
+          ? "Prospect saved. No messages were sent."
+          : "Existing prospect found. No duplicate engagement created."
+      );
+    } catch (error) {
+      ownerProspectMessage(
+        error.message || "Unable to save prospect."
+      );
+    } finally {
+      save.disabled = false;
+    }
+  }
+);
+
+q("ownerEditSelection").addEventListener(
+  "change", clearOwnerContactEdit
+);
+
+q("ownerLoadContact").addEventListener(
+  "click", async () => {
+    if (!ownerProspectsAvailable) return;
+
+    const engagementId =
+      q("ownerEditSelection").value;
+
+    clearOwnerContactEdit();
+
+    if (!engagementId) {
+      ownerProspectMessage("Choose a prospect first.");
+      return;
+    }
+
+    const sequence = ownerContactLoadSequence;
+    const load = q("ownerLoadContact");
+
+    load.disabled = true;
+
+    try {
+      const contact = await json(
+        "/api/staff/prospects/by-engagement/" +
+        encodeURIComponent(engagementId)
+      );
+
+      // Ignore stale requests if the selection changed.
+      if (sequence !== ownerContactLoadSequence ||
+          !ownerProspectsAvailable ||
+          q("ownerEditSelection").value !== engagementId) {
+        return;
+      }
+
+      ownerContactSelection = contact;
+
+      q("ownerEditName").value = contact.name || "";
+      q("ownerEditEmail").value = contact.email || "";
+      q("ownerEditPhone").value = contact.phone || "";
+
+      q("ownerEditConfirmed").checked = false;
+      q("ownerEditContactForm").hidden = false;
+
+      ownerProspectMessage("Contact loaded.");
+    } catch (error) {
+      if (sequence === ownerContactLoadSequence) {
+        ownerProspectMessage(error.message);
+      }
+    } finally {
+      load.disabled = false;
+    }
+  }
+);
+
+q("ownerEditCancel").addEventListener(
+  "click", () => {
+    clearOwnerContactEdit();
+    ownerProspectMessage("Edit cancelled.");
+  }
+);
+
+q("ownerEditContactForm").addEventListener(
+  "submit", async event => {
+    event.preventDefault();
+
+    if (!ownerProspectsAvailable ||
+        !ownerContactSelection) return;
+
+    const form = q("ownerEditContactForm");
+
+    if (!form.reportValidity()) return;
+
+    const contactId = ownerContactSelection.contactId;
+
+    const body = {
+      name:q("ownerEditName").value.trim(),
+      email:q("ownerEditEmail").value.trim(),
+      expectedVersion: ownerContactSelection.version,
+      confirmed:q("ownerEditConfirmed").checked
+    };
+
+    const save = q("ownerEditSave");
+    if (save.disabled) return;
+
+    save.disabled = true;
+    q("ownerLoadContact").disabled = true;
+    q("ownerEditSelection").disabled = true;
+    q("ownerEditCancel").disabled = true;
+
+    ownerProspectMessage("Saving contact changes...");
+
+    try {
+      const result = await json(
+        "/api/staff/prospects/" +
+        encodeURIComponent(contactId),
+        {
+          method:"POST",
+          headers:{"Content-Type":"application/json"},
+          body:JSON.stringify(body)
+        }
+      );
+
+      clearOwnerContactEdit();
+      await reload();
+
+      ownerProspectMessage(
+        result.updated
+          ? "Contact updated. Rental history preserved."
+          : "No contact changes were necessary."
+      );
+    } catch (error) {
+      clearOwnerContactEdit();
+
+      ownerProspectMessage(
+        (error.message || "Contact update failed.") +
+        " Load the contact again before retrying."
+      );
+    } finally {
+      save.disabled = false;
+      q("ownerLoadContact").disabled = false;
+      q("ownerEditSelection").disabled = false;
+      q("ownerEditCancel").disabled = false;
+    }
+  }
+);
+
 async function reload(){
+ ownerProspectsAvailable = false;
+ q("ownerProspectSection").hidden = true;
+ clearOwnerContactEdit();
  message("Loading...");
  try{
   const data=await json("/api/staff/dashboard");
+  ownerProspectAvailability(data);
   const pipeline=q("pipeline"),tasks=q("tasks");pipeline.replaceChildren();tasks.replaceChildren();
   const live=data.workspace==="live";
   leaseSetAvailability(data);
