@@ -230,7 +230,9 @@ const server = http.createServer(async (req, res) => {
           const staff = await verifyIapIdentity(
             assertion,{
               allowedEmails:process.env.CRM_STAFF_ALLOWED_EMAILS,
-              audience:"/projects/951837038410/locations/us-east5/services/rental-assistant-staff-staging"
+              audience:liveStaffMode
+                ? "/projects/951837038410/locations/us-east5/services/rental-assistant-staff-live"
+                : "/projects/951837038410/locations/us-east5/services/rental-assistant-staff-staging"
             }
           );
           return staff.actor;

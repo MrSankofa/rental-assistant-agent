@@ -1,6 +1,6 @@
 "use strict";
 
-const {stagingStaffEnabled} =
+const {stagingStaffEnabled,liveStaffEnabled} =
   require("../crm/staff");
 
 const {createManualProspect} =
@@ -18,7 +18,27 @@ const creationFields = new Set([
   "notes","recordingConfirmed"
 ]);
 
+function liveOwnerProspectsEnabled(env) {
+  const origin = env.PUBLIC_ORIGIN || "";
+
+  return Boolean(
+    liveStaffEnabled(env) &&
+    env.PHASE26_OWNER_PROSPECTS_ENABLED === "true" &&
+    env.PHASE26_OWNER_PROSPECTS_LIVE_ENABLED === "true" &&
+    env.CRM_DELIVERY_MODE === "disabled" &&
+    env.CRM_PRODUCTION_EMAIL_ENABLED === "false" &&
+    typeof env.CRM_STAFF_ALLOWED_EMAILS === "string" &&
+    env.CRM_STAFF_ALLOWED_EMAILS.trim() &&
+    (
+      origin === "https://rental-assistant-staff-live-mucnnafpaa-ul.a.run.app" ||
+      origin === "https://p26-live---rental-assistant-staff-live-mucnnafpaa-ul.a.run.app"
+    )
+  );
+}
+
 function ownerProspectsEnabled(env) {
+  if (liveOwnerProspectsEnabled(env)) return true;
+
   return Boolean(
     stagingStaffEnabled(env) &&
     env.PHASE26_OWNER_PROSPECTS_ENABLED === "true" &&
@@ -99,7 +119,7 @@ function requireFictional(body) {
   }
 }
 
-async function loadContact(crm,contactId) {
+async function loadContact(crm,contactId,live=false) {
   const row = await crm.store.get(
     "contacts",contactId
   );
@@ -115,7 +135,7 @@ async function loadContact(crm,contactId) {
     throw fail(409,"Contact requires staff review");
   }
 
-  requireFictional(row.value);
+  if (!live) requireFictional(row.value);
 
   return {
     contactId,
@@ -146,10 +166,20 @@ async function handleOwnerProspectRoute({
     return false;
   }
 
+  const live = liveOwnerProspectsEnabled(env);
+
+  const expectedScope = live
+    ? "rental-live"
+    : "rental-staging";
+
+  const expectedDatabase = live
+    ? "rental-leads-prod"
+    : "rental-email-staging";
+
   if (
     !ownerProspectsEnabled(env) ||
-    crm?.scope !== "rental-staging" ||
-    crm.store?.databaseId !== "rental-email-staging" ||
+    crm?.scope !== expectedScope ||
+    crm.store?.databaseId !== expectedDatabase ||
     typeof verifyActor !== "function"
   ) {
     reply(res,404,{error:"Not found"});
@@ -219,7 +249,7 @@ async function handleOwnerProspectRoute({
         throw fail(400,"Unexpected prospect field");
       }
 
-      requireFictional(body);
+      if (!live) requireFictional(body);
 
       const result = await createManualProspect(
         crm,body,{actor}
@@ -235,11 +265,23 @@ async function handleOwnerProspectRoute({
     }
 
     if (editing) {
-      await loadContact(crm,contactPath[1]);
+      await loadContact(crm,contactPath[1],live);
 
       const body = await readBody(req);
 
-      requireFictional(body);
+      if (!live) requireFictional(body);
+
+      // Initial production release permits name corrections
+      // only. Recipient identities must remain unchanged.
+      if (live && (
+        Object.hasOwn(body,"email") ||
+        Object.hasOwn(body,"phone")
+      )) {
+        throw fail(
+          409,
+          "Email and phone editing is temporarily restricted"
+        );
+      }
 
       const result = await editContact(
         crm,contactPath[1],body,{actor}
@@ -259,6 +301,8 @@ async function handleOwnerProspectRoute({
 
       if (!row ||
           row.value.domain !== "rental" ||
+          (row.value.scope &&
+            row.value.scope !== expectedScope) ||
           row.value.archivedAt) {
         throw fail(404,"Engagement unavailable");
       }
@@ -268,7 +312,7 @@ async function handleOwnerProspectRoute({
 
     reply(
       res,200,
-      await loadContact(crm,contactId)
+      await loadContact(crm,contactId,live)
     );
   } catch (error) {
     const status = [400,403,404,409,413]

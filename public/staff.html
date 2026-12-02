@@ -172,10 +172,15 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
   <h2>Prospect management</h2>
 
   <p class="muted">
-    Acceptance mode: fictional staging records only.
+    <span id="ownerStagingGuidance">Acceptance mode: fictional staging records only.
     Use a name beginning with Fictional and an
     @example.test email address. Phone numbers are
-    disabled during staging acceptance.
+    disabled during staging acceptance.</span>
+    <span id="ownerLiveGuidance" hidden>
+      Record genuine rental inquiries from external sources.
+      Email and phone details may be recorded for new prospects.
+      Existing contacts currently support name corrections only.
+    </span>
   </p>
 
   <p class="muted">
@@ -257,7 +262,9 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
       <label>
         <input type="checkbox"
                id="ownerProspectRecording" required>
-        I confirm this fictional inquiry may be recorded.
+        <span id="ownerRecordingLabel">
+          I confirm this fictional inquiry may be recorded.
+        </span>
       </label>
 
       <button id="ownerProspectSave" type="submit">
@@ -387,6 +394,7 @@ function message(text){q("message").textContent=text;}
 
 let ownerContactSelection = null;
 let ownerProspectsAvailable = false;
+let ownerProspectsLive = false;
 let ownerContactLoadSequence = 0;
 
 function ownerProspectMessage(value) {
@@ -408,6 +416,29 @@ function ownerProspectAvailability(data) {
   const enabled = data.ownerProspectsEnabled === true;
 
   ownerProspectsAvailable = enabled;
+  ownerProspectsLive = enabled && data.workspace === "live";
+
+  q("ownerStagingGuidance").hidden = ownerProspectsLive;
+  q("ownerLiveGuidance").hidden = !ownerProspectsLive;
+
+  q("ownerProspectPhone").disabled = !ownerProspectsLive;
+  q("ownerEditEmail").disabled = ownerProspectsLive;
+
+  q("ownerRecordingLabel").textContent = ownerProspectsLive
+    ? "I confirm I am authorized to record this rental inquiry."
+    : "I confirm this fictional inquiry may be recorded.";
+
+  q("ownerProspectName").placeholder = ownerProspectsLive
+    ? "Prospect full name"
+    : "Fictional Prospect";
+
+  q("ownerProspectEmail").placeholder = ownerProspectsLive
+    ? "Prospect email address"
+    : "fictional@example.test";
+
+  q("ownerProspectPhone").placeholder = ownerProspectsLive
+    ? "Optional phone number"
+    : "Disabled in staging";
   q("ownerProspectSection").hidden = !enabled;
 
   clearOwnerContactEdit();
@@ -455,7 +486,9 @@ q("ownerAddProspectForm").addEventListener(
     const body = {
       name:q("ownerProspectName").value.trim(),
       email:q("ownerProspectEmail").value.trim(),
-      phone:"",
+      phone:ownerProspectsLive
+        ? q("ownerProspectPhone").value.trim()
+        : "",
       source:q("ownerProspectSource").value,
       externalReference:q("ownerProspectReference").value.trim(),
       targetId:q("ownerProspectProperty").value,
@@ -464,9 +497,9 @@ q("ownerAddProspectForm").addEventListener(
       recordingConfirmed:q("ownerProspectRecording").checked
     };
 
-    if (!body.email && !body.externalReference) {
+    if (!body.email && !body.phone && !body.externalReference) {
       ownerProspectMessage(
-        "Provide an email or external inquiry reference."
+        "Provide an email, phone or external inquiry reference."
       );
       return;
     }
@@ -582,7 +615,9 @@ q("ownerEditContactForm").addEventListener(
 
     const body = {
       name:q("ownerEditName").value.trim(),
-      email:q("ownerEditEmail").value.trim(),
+      ...(!ownerProspectsLive ? {
+        email:q("ownerEditEmail").value.trim()
+      } : {}),
       expectedVersion: ownerContactSelection.version,
       confirmed:q("ownerEditConfirmed").checked
     };

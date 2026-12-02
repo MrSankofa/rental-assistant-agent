@@ -313,3 +313,236 @@ describe("Phase 26 owner prospect HTTP routes", () => {
     expect(result.handled).toBe(false);
   });
 });
+
+describe("restricted production HTTP acceptance", () => {
+  const liveEnv = {
+    ...env,
+    K_SERVICE:"rental-assistant-staff-live",
+    CRM_DATABASE:"rental-leads-prod",
+    CRM_SCOPE:"rental-live",
+    CRM_REAL_STAFF_ENABLED:"true",
+    CRM_PUBLIC_INTAKE_ENABLED:"false",
+    CRM_REAL_INTAKE_ENABLED:"false",
+    CRM_STAGING_TEST_MODE:"false",
+    CRM_PRODUCTION_EMAIL_ENABLED:"false",
+    PHASE26_OWNER_PROSPECTS_LIVE_ENABLED:"true",
+    CRM_STAFF_ALLOWED_EMAILS:"owner@example.test",
+    PUBLIC_ORIGIN:
+      "https://rental-assistant-staff-live-mucnnafpaa-ul.a.run.app"
+  };
+
+  let crm;
+
+  beforeEach(() => {
+    crm = new CRM(new MemoryStore(), "rental-live");
+    crm.store.databaseId = "rental-leads-prod";
+  });
+
+  async function call({
+    pathname="/api/staff/prospects",
+    method="POST",
+    body={},
+    environment=liveEnv,
+    headers={},
+    verifier=async () => actor
+  }={}) {
+    const req = Readable.from([
+      Buffer.from(JSON.stringify(body))
+    ]);
+
+    req.method = method;
+
+    req.headers = {
+      origin:liveEnv.PUBLIC_ORIGIN,
+      "content-type":"application/json",
+      "x-goog-iap-jwt-assertion":"test-assertion",
+      ...headers
+    };
+
+    const res = {
+      writeHead:jest.fn(),
+      end:jest.fn()
+    };
+
+    await handleOwnerProspectRoute({
+      req,res,pathname,crm,
+      env:environment,
+      verifyActor:verifier
+    });
+
+    return {
+      status:res.writeHead.mock.calls[0]?.[0],
+      body:res.end.mock.calls.length
+        ? JSON.parse(res.end.mock.calls[0][0])
+        : null
+    };
+  }
+
+  const intake = {
+    name:"Release Acceptance",
+    email:"release-owner@example.test",
+    phone:"+13135550101",
+    source:"Zillow",
+    externalReference:"release-acceptance-only",
+    targetId:"virginia",
+    interest:"Tour inquiry",
+    notes:"Synthetic in-memory acceptance",
+    recordingConfirmed:true
+  };
+
+  test("creates a prospect without establishing consent", async () => {
+    const result = await call({body:intake});
+
+    expect(result.status).toBe(201);
+
+    const row = await crm.store.get(
+      "contacts",result.body.contactId
+    );
+
+    expect(row.value.consent.recording).toBe(false);
+    expect(row.value.consent.email).toBe(false);
+    expect(row.value.consent.sms).toBe(false);
+    expect(row.value.preferredChannel).toBe("none");
+
+    const engagement = await crm.store.get(
+      "engagements",result.body.engagementId
+    );
+
+    expect(engagement.value.targetId).toBe("virginia");
+    expect(engagement.value.needsStaffReview).toBe(true);
+    expect(await crm.listTasks()).toHaveLength(0);
+  });
+
+  test("supports a prospect with only an external reference", async () => {
+    const result = await call({
+      body:{...intake,email:"",phone:""}
+    });
+
+    expect(result.status).toBe(201);
+
+    const row = await crm.store.get(
+      "contacts",result.body.contactId
+    );
+
+    expect(row.value.provisional).toBe(true);
+  });
+
+  test("rejects production access without explicit live flag", async () => {
+    const result = await call({
+      body:intake,
+      environment:{
+        ...liveEnv,
+        PHASE26_OWNER_PROSPECTS_LIVE_ENABLED:"false"
+      }
+    });
+
+    expect(result.status).toBe(404);
+    expect(await crm.listContacts()).toHaveLength(0);
+  });
+
+  test("rejects a mismatched database", async () => {
+    crm.store.databaseId = "rental-email-staging";
+
+    const result = await call({body:intake});
+
+    expect(result.status).toBe(404);
+    expect(await crm.listContacts()).toHaveLength(0);
+  });
+
+  test("rejects unverified staff", async () => {
+    const result = await call({
+      body:intake,
+      verifier:async () => {
+        throw Error("Unverified identity");
+      }
+    });
+
+    expect(result.status).toBe(403);
+    expect(await crm.listContacts()).toHaveLength(0);
+  });
+
+  test("rejects cross-origin production writes", async () => {
+    const result = await call({
+      body:intake,
+      headers:{origin:"https://untrusted.example"}
+    });
+
+    expect(result.status).toBe(403);
+    expect(await crm.listContacts()).toHaveLength(0);
+  });
+
+  test("permits a name correction without changing identity", async () => {
+    const created = await call({body:intake});
+
+    expect(created.status).toBe(201);
+
+    const pathname =
+      "/api/staff/prospects/" + created.body.contactId;
+
+    const loaded = await call({
+      pathname,method:"GET"
+    });
+
+    expect(loaded.status).toBe(200);
+
+    const edited = await call({
+      pathname,
+      body:{
+        name:"Release Acceptance Corrected",
+        expectedVersion:loaded.body.version,
+        confirmed:true
+      }
+    });
+
+    expect(edited.status).toBe(200);
+
+    const row = await crm.store.get(
+      "contacts",created.body.contactId
+    );
+
+    expect(row.value.name)
+      .toBe("Release Acceptance Corrected");
+
+    expect(row.value.email).toBe(loaded.body.email);
+    expect(row.value.phone).toBe(loaded.body.phone);
+    expect(await crm.listContacts()).toHaveLength(1);
+    expect(await crm.listEngagements()).toHaveLength(1);
+  });
+
+  test.each(["email","phone"])(
+    "temporarily rejects production %s changes",
+    async field => {
+      const created = await call({body:intake});
+
+      expect(created.status).toBe(201);
+
+      const pathname =
+        "/api/staff/prospects/" + created.body.contactId;
+
+      const loaded = await call({
+        pathname,method:"GET"
+      });
+
+      const before = await crm.store.get(
+        "contacts",created.body.contactId
+      );
+
+      const edited = await call({
+        pathname,
+        body:{
+          [field]:field==="email"
+            ? "changed@example.test"
+            : "+13135550102",
+          expectedVersion:loaded.body.version,
+          confirmed:true
+        }
+      });
+
+      expect(edited.status).toBe(409);
+
+      expect(await crm.store.get(
+        "contacts",created.body.contactId
+      )).toEqual(before);
+    }
+  );
+});

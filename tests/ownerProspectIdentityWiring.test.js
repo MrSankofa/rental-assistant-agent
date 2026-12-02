@@ -27,7 +27,7 @@ describe("Owner prospect identity wiring", () => {
 
   test("uses the explicit staging IAP audience", () => {
     expect(route).toMatch(
-      /audience:\s*"\/projects\/951837038410\/locations\/us-east5\/services\/rental-assistant-staff-staging"/
+      /audience:liveStaffMode\s*\?\s*"\/projects\/951837038410\/locations\/us-east5\/services\/rental-assistant-staff-live"\s*:\s*"\/projects\/951837038410\/locations\/us-east5\/services\/rental-assistant-staff-staging"/
     );
   });
 
