@@ -2,6 +2,14 @@
 
 const crypto = require("crypto");
 
+const {StoreConflict} = require("./storage");
+
+const {
+  identityId,
+  resolveIdentity
+} = require("./contactIdentityRegistry");
+
+
 const PROPERTIES = new Set([
   "virginia",
   "ziegler"
@@ -162,39 +170,76 @@ function engagementIdFor(contactId, targetId) {
   );
 }
 
-async function createManualProspect(
-  crm,
-  input,
-  {actor} = {}
-) {
-  authorize(crm, actor);
 
-  const prospect = validate(input);
+function identitiesFor(prospect) {
+  const identities = [];
+
+  if (prospect.email) {
+    identities.push({
+      type: "email",
+      value: prospect.email
+    });
+  }
+
+  if (prospect.phone) {
+    identities.push({
+      type: "phone",
+      value: prospect.phone
+    });
+  }
+
+  if (prospect.externalReference) {
+    identities.push({
+      type: "external",
+      source: prospect.source,
+      value: prospect.externalReference
+    });
+  }
+
+  return identities;
+}
+
+async function prepareIntake(crm, prospect, actor) {
   const now = new Date().toISOString();
+  const identities = identitiesFor(prospect);
+  const owners = new Set();
 
-  const contactId = contactIdFor(
-    crm.scope,
-    prospect
+  for (const identity of identities) {
+    const resolved = await resolveIdentity(
+      crm, identity
+    );
+
+    if (resolved) owners.add(resolved.contactId);
+  }
+
+  if (owners.size > 1) {
+    throw fail(409, "Conflicting prospect identities");
+  }
+
+  const contactId = owners.size === 1
+    ? [...owners][0]
+    : contactIdFor(crm.scope, prospect);
+
+  const contactRow = await crm.store.get(
+    "contacts", contactId
   );
 
-  const engagementId = engagementIdFor(
-    contactId,
-    prospect.targetId
-  );
+  if (owners.size && !contactRow) {
+    throw fail(409, "Contact requires reconciliation");
+  }
 
-  const contact = {
+  const contactCreated = !contactRow;
+
+  const contact = contactRow?.value || {
     id: contactId,
     scope: crm.scope,
     name: prospect.name,
     email: prospect.email,
     phone: prospect.phone,
     preferredChannel: "none",
-
     provisional: !prospect.email && !prospect.phone,
-
     origin: "manual-staff",
 
-    // Staff recording confirmation is not prospect consent.
     consent: {
       recording: false,
       email: false,
@@ -214,80 +259,94 @@ async function createManualProspect(
     updatedAt: now
   };
 
-  const contactCreated = await crm.store.create(
-    "contacts",
-    contactId,
-    contact
-  );
-
-  if (!contactCreated) {
-    const existing = await crm.store.get(
-      "contacts",
-      contactId
-    );
-
-    if (!existing) {
-      throw fail(409, "Contact requires reconciliation");
-    }
-
-    const previous = existing.value;
-
+  if (contactRow) {
     if (
-      previous.name.toLowerCase() !==
-      prospect.name.toLowerCase()
+      contact.archivedAt ||
+      (contact.scope && contact.scope !== crm.scope) ||
+      contact.name?.toLowerCase() !==
+        prospect.name.toLowerCase()
     ) {
-      throw fail(
-        409,
-        "Existing contact requires staff review"
-      );
+      throw fail(409, "Contact requires staff review");
     }
 
-    if (previous.archivedAt) {
-      throw fail(409, "Restore archived contact first");
+    for (const type of ["email", "phone"]) {
+      if (prospect[type] &&
+          contact[type] !== prospect[type]) {
+        throw fail(
+          409,
+          "Contact information requires explicit editing"
+        );
+      }
     }
-
-    if (
-      prospect.email &&
-      previous.email !== prospect.email
-    ) {
-      throw fail(409, "Email requires reconciliation");
-    }
-
-    if (
-      prospect.phone &&
-      previous.phone !== prospect.phone
-    ) {
-      throw fail(409, "Phone requires reconciliation");
-    }
-
-    // Never overwrite an existing contact or its consent.
   }
 
-  const engagement = {
+  const writes = [];
+
+  for (const identity of identities) {
+    const id = identityId(crm.scope, identity);
+
+    const row = await crm.store.get(
+      "contactidentities", id
+    );
+
+    if (row) {
+      if (
+        row.value.revokedAt ||
+        row.value.scope !== crm.scope ||
+        row.value.contactId !== contactId ||
+        row.value.type !== identity.type
+      ) {
+        throw fail(409, "Identity requires reconciliation");
+      }
+
+      continue;
+    }
+
+    writes.push({
+      operation: "create",
+      collection: "contactidentities",
+      id,
+      value: {
+        id,
+        scope: crm.scope,
+        contactId,
+        type: identity.type,
+        source: identity.source || "",
+        createdAt: now,
+        createdBy: actor,
+        revokedAt: null
+      }
+    });
+  }
+
+  const engagementId = engagementIdFor(
+    contactId, prospect.targetId
+  );
+
+  const engagementRow = await crm.store.get(
+    "engagements", engagementId
+  );
+
+  const engagementCreated = !engagementRow;
+
+  const engagement = engagementRow?.value || {
     id: engagementId,
     scope: crm.scope,
     contactId,
-
     domain: "rental",
     targetId: prospect.targetId,
-
     source: prospect.source,
     externalReference: prospect.externalReference,
     interest: prospect.interest,
-
     staffNotes: prospect.notes,
-
     origin: "manual-staff",
     needsStaffReview: true,
-
     stage: "CONTACT_CAPTURED",
     nextAction: "Review manually recorded inquiry",
     nextActionOwner: "staff",
     nextActionAt: now,
-
     createdAt: now,
     updatedAt: now,
-
     history: [{
       at: now,
       actor,
@@ -295,56 +354,98 @@ async function createManualProspect(
     }]
   };
 
-  const engagementCreated = await crm.store.create(
-    "engagements",
-    engagementId,
-    engagement
-  );
-
-  if (!engagementCreated) {
-    const existing = await crm.store.get(
-      "engagements",
-      engagementId
-    );
-
-    if (
-      !existing ||
-      existing.value.contactId !== contactId ||
-      existing.value.targetId !== prospect.targetId
-    ) {
-      throw fail(409, "Engagement requires reconciliation");
-    }
-
-    if (existing.value.archivedAt) {
-      throw fail(409, "Restore archived engagement first");
-    }
+  if (
+    engagement.archivedAt ||
+    engagement.contactId !== contactId ||
+    engagement.domain !== "rental" ||
+    engagement.targetId !== prospect.targetId ||
+    (engagement.scope && engagement.scope !== crm.scope)
+  ) {
+    throw fail(409, "Engagement requires staff review");
   }
 
   if (engagementCreated) {
-    await crm.audit(
-      actor,
-      "manual-prospect-created",
-      engagementId,
-      {
-        source: prospect.source,
-        targetId: prospect.targetId,
-        provisional: contact.provisional
-      }
-    );
+    writes.push({
+      operation: "create",
+      collection: "engagements",
+      id: engagementId,
+      value: engagement
+    });
   }
 
-  const saved = await crm.store.get(
-    "engagements",
-    engagementId
-  );
+  if (contactCreated || writes.length) {
+    writes.push({
+      operation: contactCreated ? "create" : "replace",
+      collection: "contacts",
+      id: contactId,
+      ...(contactRow
+        ? {expectedVersion: contactRow.version}
+        : {}),
+      value: contact
+    });
+
+    const auditId = crypto.randomBytes(16)
+      .toString("hex");
+
+    writes.push({
+      operation: "create",
+      collection: "audits",
+      id: auditId,
+      value: {
+        id: auditId,
+        scope: crm.scope,
+        actor,
+        type: engagementCreated
+          ? "manual-prospect-created"
+          : "manual-prospect-identities-linked",
+        entityId: engagementId,
+        details: {
+          source: prospect.source,
+          targetId: prospect.targetId,
+          provisional: contact.provisional === true
+        },
+        at: now
+      }
+    });
+  }
 
   return {
-    contactId,
-    engagementId,
-    contactCreated,
-    engagementCreated,
-    stage: saved.value.stage
+    writes,
+    result: {
+      contactId,
+      engagementId,
+      contactCreated,
+      engagementCreated,
+      stage: engagement.stage
+    }
   };
+}
+
+async function createManualProspect(
+  crm, input, {actor} = {}
+) {
+  authorize(crm, actor);
+
+  const prospect = validate(input);
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const {writes, result} = await prepareIntake(
+      crm, prospect, actor
+    );
+
+    if (!writes.length) return result;
+
+    try {
+      await crm.store.commit(writes);
+      return result;
+    } catch (error) {
+      if (!(error instanceof StoreConflict)) {
+        throw error;
+      }
+    }
+  }
+
+  throw fail(409, "Concurrent prospect change; retry");
 }
 
 module.exports = {
