@@ -66,7 +66,7 @@ function validateRealRentalIntake(input, getPropertyInformation) {
       (phone && !/^\+?[0-9]{10,15}$/.test(phone)) ||
       !INTERESTS.has(interest) ||
       input.domain !== "rental" ||
-      input.targetId !== "ziegler" ||
+      !["ziegler", "virginia"].includes(input.targetId) ||
       !consent ||
       consent.recording !== true ||
       typeof consent.email !== "boolean" ||
@@ -76,9 +76,15 @@ function validateRealRentalIntake(input, getPropertyInformation) {
     throw fail();
   }
 
-  const found = getPropertyInformation("ziegler");
+  const found = getPropertyInformation(input.targetId);
 
-  if (found?.found !== true || found.property?.available !== true) {
+  // Detroit accepts advance inquiries without opening tours or applications.
+  const advanceInquiry = input.targetId === "virginia" &&
+    typeof found?.property?.anticipatedAvailableFrom === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(found.property.anticipatedAvailableFrom);
+
+  if (found?.found !== true ||
+      (found.property?.available !== true && !advanceInquiry)) {
     throw Object.assign(
       new Error("Rental inquiries are unavailable"),
       {status:409}
@@ -91,7 +97,7 @@ function validateRealRentalIntake(input, getPropertyInformation) {
     phone,
     preferredChannel: email ? "email" : "none",
     domain:"rental",
-    targetId:"ziegler",
+    targetId:input.targetId,
     interest,
     source:"rental-assistant-live-form",
     consent:{

@@ -151,6 +151,7 @@
           <div id="assistantActions" class="assistant-actions">
             <div id="suggestions" class="suggestion-list" role="group" aria-label="Suggested questions"></div>
             <button id="scheduleTourJump" class="secondary-action" type="button" hidden>Schedule a tour</button>
+            <button id="detroitInquiryJump" class="secondary-action" type="button" hidden>I'm interested in Detroit</button>
             <button id="humanHelpJump" class="secondary-action" type="button" hidden>Speak with a human</button>
           </div>
           <div class="journey">Explore a property &rarr; Schedule through its verified link &rarr; Apply when available &rarr; Staff review</div>
@@ -226,6 +227,7 @@
 
     const scheduleTourJump = document.getElementById("scheduleTourJump");
     const humanHelpJump = document.getElementById("humanHelpJump");
+    const detroitInquiryJump = document.getElementById("detroitInquiryJump");
     const contactIntake = document.getElementById("contactIntake");
     const contactIntakeTurn = document.getElementById("contactIntakeTurn");
     const showingNextTurn = document.getElementById("showingNextTurn");
@@ -236,35 +238,48 @@
     function openLeadForm(mode) {
       const showing = mode === "showing";
       const human = mode === "human";
+      const detroit = mode === "detroit";
 
-      if (!showing && !human) return false;
+      if (!showing && !human && !detroit) return false;
 
-      const trigger = showing ? scheduleTourJump : humanHelpJump;
+      const trigger = detroit ? detroitInquiryJump :
+        showing ? scheduleTourJump : humanHelpJump;
       if (trigger.hidden) return false;
 
-      propertySelect.value = "ziegler";
+      propertySelect.value = detroit ||
+        (human && isLiveIntake && currentPropertyId === "virginia")
+        ? "virginia" : "ziegler";
 
       document.getElementById("intakeEyebrow").textContent =
+        detroit ? "Detroit rental interest" :
         showing ? "Schedule a tour" : "Speak with a human";
 
       document.getElementById("contactHeading").textContent =
-        showing
-          ? "Let's schedule your Dearborn Heights tour."
-          : "Have the landlord or property manager contact you.";
+        detroit
+          ? "Register your interest in the Detroit rental."
+          : showing
+            ? "Let's schedule your Dearborn Heights tour."
+            : "Have the landlord or property manager contact you.";
 
       document.getElementById("leadDescription").textContent =
-        showing
+        detroit
+          ? "The Detroit rental has anticipated upcoming availability. Provide your name and contact information to register your interest for staff review. This does not book a tour or submit an application."
+          : showing
           ? "Provide your first name, last name, and either an email address or phone number. After your inquiry is recorded, you can continue to available showing times."
           : "Provide your first name, last name, and either an email address or phone number. Your request will be recorded so the landlord or property manager can review it and reach out.";
 
-      document.getElementById("inquiryExtraFields").hidden = true;
+      document.getElementById("inquiryExtraFields").hidden =
+        !(human && isLiveIntake);
 
       document.getElementById("submitInquiry").textContent =
+        detroit ? "Register Detroit interest" :
         showing ? "Continue to showing times" : "Request human follow-up";
 
-      leadForm.dataset.intent = showing ? "showing" : "human";
+      leadForm.dataset.intent = detroit ? "detroit" :
+        showing ? "showing" : "human";
 
       leadForm.elements.namedItem("interest").value =
+        detroit ? "General property question" :
         showing ? "Tour inquiry" : "Human follow-up";
 
       contactIntake.hidden = false;
@@ -281,6 +296,12 @@
     scheduleTourJump.addEventListener("click", () => {
       addMessage("I'd like to schedule a tour.", "user");
       openLeadForm("showing");
+    });
+
+    detroitInquiryJump.addEventListener("click", () => {
+      addMessage("I'm interested in the Detroit rental.", "user");
+      currentPropertyId = "virginia";
+      openLeadForm("detroit");
     });
 
     humanHelpJump.addEventListener("click", () => {
@@ -364,14 +385,12 @@
         scheduleTourJump.hidden = false;
         humanHelpJump.hidden = false;
         document.getElementById("leadDescription").textContent =
-          "Ask our staff about Dearborn Heights. Your information is recorded so we can respond; submitting this form does not book a showing or send an automatic message.";
+          "Ask our staff about Dearborn Heights or Detroit. Your information is recorded so we can respond; submitting this form does not book a showing or send an automatic message.";
         document.getElementById("privacyLink").href = status.privacyUrl;
         document.getElementById("privacyNotice").hidden = false;
         propertySelect.value = "ziegler";
         propertySelect.disabled = false;
-        for (const option of propertySelect.options) {
-          if (option.value === "virginia") option.disabled = true;
-        }
+        detroitInquiryJump.hidden = false;
         const interest = leadForm.elements.namedItem("interest");
         const choice = document.createElement("select");
         choice.name = "interest";
@@ -464,6 +483,8 @@
         notice.textContent = "";
         addMessage(result.nextSteps?.showingAvailable
           ? "Your contact details are saved. Now select a showing time using Calendly. Nothing is booked yet."
+          : intent === "detroit"
+            ? "Your Detroit rental interest has been recorded for staff review. No tour or application has been booked."
           : intent === "human"
             ? "Your request to speak with a human has been recorded for staff review. The landlord or property manager can see the request and your contact information. No automatic message has been sent."
             : "Thank you. Your inquiry has been recorded for staff review. No showing has been booked and no automatic message has been sent.", "assistant");
@@ -689,13 +710,13 @@
         // No contact details or conversation content are submitted automatically.
         if (data.propertyId === "virginia" || data.propertyId === "ziegler") {
           currentPropertyId = data.propertyId;
-          if (!scheduleTourJump.hidden && data.propertyId === "ziegler") {
+          if (isLiveIntake && contactIntakeTurn.hidden) {
             propertySelect.value = data.propertyId;
           }
         }
         // An explicit typed request can also open the guided form.
         // General property questions never capture details automatically.
-        if (!scheduleTourJump.hidden && propertySelect.value === "ziegler" &&
+        if (!scheduleTourJump.hidden && currentPropertyId === "ziegler" &&
             /\b(?:schedule|book|arrange)\s+(?:a\s+)?(?:showing|tour|visit)\b/i.test(question) &&
             !/\b(?:don't|do not|not going to|cancel)\b/i.test(question)) {
           openLeadForm("showing");

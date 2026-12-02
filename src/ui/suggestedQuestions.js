@@ -10,6 +10,7 @@
   const welcome = [
     { label: "See available rentals", question: "Which properties currently have vacancies?" },
     { label: "Explore Dearborn Heights", question: "Tell me about the Dearborn Heights rental." },
+    { label: "Explore Detroit", question: "Tell me about the Detroit rental and upcoming availability." },
     { label: "Application timeline", question: "When can I apply for the Dearborn Heights rental?" }
   ];
   const ziegler = [
@@ -17,6 +18,7 @@
     { label: "Lease and parking", question: "What are the lease and parking details for the Dearborn Heights rental?" }
   ];
   const virginia = [
+    { label: "Detroit availability", question: "When is the Detroit rental anticipated to become available?" },
     { label: "See available rentals", question: "Which properties currently have vacancies?" },
     { label: "Explore Dearborn Heights", question: "Tell me about the Dearborn Heights rental." }
   ];

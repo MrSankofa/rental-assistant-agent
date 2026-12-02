@@ -61,3 +61,35 @@ test("showing interest opens minimal first-and-last-name intake before link",()=
   expect(html).toContain('Phone-only inquiries may require staff review');
   expect(html).toContain('bookingRecorded === false');
 });
+
+describe("Phase 25D Detroit inquiry UI", () => {
+  test("exposes dedicated Detroit inquiry action", () => {
+    expect(html).toContain('id="detroitInquiryJump"');
+    expect(html).toContain("I'm interested in Detroit");
+    expect(html).toContain("detroitInquiryJump.hidden = false");
+    expect(html).toContain('openLeadForm("detroit")');
+  });
+
+  test("Detroit interest uses staff-reviewed inquiry rather than booking", () => {
+    expect(html).toContain(
+      'detroit ? "General property question"'
+    );
+    expect(html).toContain("Register Detroit interest");
+    expect(html).toContain(
+      "Your Detroit rental interest has been recorded for staff review."
+    );
+  });
+
+  test("human follow-up can select either property", () => {
+    expect(html).not.toContain(
+      'if (option.value === "virginia") option.disabled = true'
+    );
+    expect(html).toContain("!(human && isLiveIntake)");
+  });
+
+  test("typed tour requests require verified Dearborn Heights context", () => {
+    expect(html).toContain(
+      '!scheduleTourJump.hidden && currentPropertyId === "ziegler"'
+    );
+  });
+});

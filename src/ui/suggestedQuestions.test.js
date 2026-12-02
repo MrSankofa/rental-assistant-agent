@@ -4,11 +4,12 @@ describe("rental assistant guided questions", () => {
   test("welcome suggestions contain informational questions only", () => {
     const prompts = getSuggestedQuestions();
 
-    expect(prompts).toHaveLength(3);
+    expect(prompts).toHaveLength(4);
 
     expect(prompts.map(x => x.label)).toEqual([
       "See available rentals",
       "Explore Dearborn Heights",
+      "Explore Detroit",
       "Application timeline"
     ]);
 

@@ -53,7 +53,7 @@ describe("real rental intake launch guards",()=>{
    interest:"Human follow-up"
   });
   for(const bad of [
-   {...valid,targetId:"virginia"},
+   {...valid,targetId:"unknown"},
    {...valid,consent:{recording:false,email:false,sms:false}},
    {...valid,consent:{recording:true,email:false,sms:true}},
    {...valid,name:""},
@@ -67,4 +67,50 @@ describe("real rental intake launch guards",()=>{
   expect(()=>validateRealRentalIntake(valid,()=>({found:true,property:{available:false}})))
    .toThrow("Rental inquiries are unavailable");
  });
+});
+
+describe("Phase 25D Detroit advance inquiries", () => {
+  const upcomingProperty = id => ({
+    found: ["virginia", "ziegler"].includes(id),
+    property: {
+      available: id === "ziegler",
+      anticipatedAvailableFrom:
+        id === "virginia" ? "2026-12-25" : undefined
+    }
+  });
+
+  test.each([
+    "Human follow-up",
+    "General property question",
+    "Tour inquiry",
+    "Application information"
+  ])("accepts Detroit interest: %s", interest => {
+    expect(validateRealRentalIntake({
+      ...valid,
+      targetId: "virginia",
+      interest
+    }, upcomingProperty)).toMatchObject({
+      targetId: "virginia",
+      interest
+    });
+  });
+
+  test("still rejects unknown properties", () => {
+    expect(() => validateRealRentalIntake({
+      ...valid,
+      targetId: "unknown"
+    }, upcomingProperty)).toThrow();
+  });
+
+  test("still requires recording consent", () => {
+    expect(() => validateRealRentalIntake({
+      ...valid,
+      targetId: "virginia",
+      consent: {
+        recording: false,
+        email: false,
+        sms: false
+      }
+    }, upcomingProperty)).toThrow();
+  });
 });

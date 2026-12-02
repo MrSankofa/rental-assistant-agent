@@ -182,3 +182,88 @@ test("unsafe scheduling URL is never returned", async () => {
   expect((await crm.listEngagements())[0].stage)
     .toBe("TOUR_OFFERED");
 });
+
+describe("Phase 25D Detroit production intake", () => {
+  const detroitLookup = id => ({
+    found: id === "virginia" || id === "ziegler",
+    property: {
+      available: id === "ziegler",
+      anticipatedAvailableFrom:
+        id === "virginia" ? "2026-12-25" : undefined,
+      showingUrl: id === "ziegler"
+        ? "https://calendly.com/altruistic-re/dearborn-heights-rental"
+        : ""
+    }
+  });
+
+  test("Detroit inquiry remains staff-reviewed without a booking link", async () => {
+    const crm = new CRM(new MemoryStore(), "rental-live");
+
+    const result = await acceptPublicInquiry({
+      env: live,
+      crm,
+      headers: headers(live.PUBLIC_ORIGIN),
+      body: {...lead, targetId: "virginia"},
+      lookupProperty: detroitLookup,
+      verify: async () => true
+    });
+
+    expect(result.received).toBe(true);
+    expect(result.nextSteps).toBeUndefined();
+
+    const engagements = await crm.listEngagements();
+
+    expect(engagements).toHaveLength(1);
+    expect(engagements[0]).toMatchObject({
+      targetId: "virginia",
+      stage: "CONTACT_CAPTURED"
+    });
+  });
+
+  test("one prospect can inquire about both properties", async () => {
+    const crm = new CRM(new MemoryStore(), "rental-live");
+
+    for (const targetId of ["ziegler", "virginia"]) {
+      await acceptPublicInquiry({
+        env: live,
+        crm,
+        headers: headers(live.PUBLIC_ORIGIN),
+        body: {
+          ...lead,
+          targetId,
+          interest: "General property question"
+        },
+        lookupProperty: detroitLookup,
+        verify: async () => true
+      });
+    }
+
+    expect(await crm.listContacts()).toHaveLength(1);
+
+    const engagements = await crm.listEngagements();
+
+    expect(engagements).toHaveLength(2);
+    expect(engagements.map(x => x.targetId).sort())
+      .toEqual(["virginia", "ziegler"]);
+  });
+
+  test("Detroit cannot bypass human verification", async () => {
+    const crm = new CRM(new MemoryStore(), "rental-live");
+
+    await expect(acceptPublicInquiry({
+      env: live,
+      crm,
+      headers: headers(live.PUBLIC_ORIGIN),
+      body: {...lead, targetId: "virginia"},
+      lookupProperty: detroitLookup,
+      verify: async () => {
+        throw Object.assign(
+          new Error("Human verification required"),
+          {status: 403}
+        );
+      }
+    })).rejects.toHaveProperty("status", 403);
+
+    expect(await crm.listContacts()).toHaveLength(0);
+  });
+});
