@@ -54,7 +54,10 @@ test("fictional inquiry to mock follow-up is persisted and fully cleaned", async
   expect(result).toEqual({ verified: true, cleaned: true });
   expect(log).toHaveBeenCalledWith("CRM_E2E_VERIFIED");
   expect(deleteFn.mock.calls.length).toBeGreaterThanOrEqual(5);
-  for (const collection of ["contacts", "engagements", "interactions", "tasks", "audits"]) {
+  for (const collection of [
+    "contacts", "contactidentities",
+    "engagements", "interactions", "tasks", "audits"
+  ]) {
     expect(await store.list(collection)).toEqual([]);
   }
 });
@@ -88,10 +91,16 @@ test("unrelated or altered records are never deleted during cleanup", async () =
 
 test("unacknowledged creation cannot be certified clean after an empty read", async () => {
   const { store, deleteFn } = memoryHarness();
-  const actualCreate = store.create.bind(store);
-  store.create = async (collection, id, value) => {
-    if (collection === "contacts") throw Error("ambiguous network failure");
-    return actualCreate(collection, id, value);
+  const actualCommit = store.commit.bind(store);
+  store.commit = async writes => {
+    if (writes.some(write =>
+      write.operation === "create" &&
+      write.collection === "contacts"
+    )) {
+      throw Error("ambiguous network failure");
+    }
+
+    return actualCommit(writes);
   };
   const log = jest.fn();
   await expect(run({
@@ -100,4 +109,144 @@ test("unacknowledged creation cannot be certified clean after an empty read", as
   expect(log).toHaveBeenCalledWith("CRM_E2E_MANUAL_RECONCILIATION_REQUIRED", expectedScope);
   expect(log).not.toHaveBeenCalledWith("CRM_E2E_VERIFIED");
   expect(store.rows.size).toBe(0);
+});
+
+test("atomic creates are tracked and labeled for cleanup", async () => {
+  const {store, deleteFn} = memoryHarness();
+  const attempted = trackWrites(store, expectedScope);
+
+  await store.commit([
+    {
+      operation: "create",
+      collection: "contacts",
+      id: "contact_alpha",
+      value: {id: "contact_alpha"}
+    },
+    {
+      operation: "create",
+      collection: "contactidentities",
+      id: "identity_alpha",
+      value: {id: "identity_alpha"}
+    }
+  ]);
+
+  expect(attempted).toHaveLength(2);
+
+  expect(attempted.every(
+    x => x.confirmed === true
+  )).toBe(true);
+
+  for (const attempt of attempted) {
+    const row = await store.get(
+      attempt.collection, attempt.id
+    );
+
+    expect(row.value.e2eProbeScope)
+      .toBe(expectedScope);
+  }
+
+  await cleanup({
+    store, attempted,
+    scope: expectedScope,
+    deleteFn
+  });
+
+  expect(store.rows.size).toBe(0);
+});
+
+test("ambiguous atomic creation requires manual reconciliation", async () => {
+  const {store, deleteFn} = memoryHarness();
+
+  const actualCommit = store.commit.bind(store);
+
+  store.commit = async writes => {
+    await actualCommit(writes);
+
+    throw Error("Simulated lost commit acknowledgement");
+  };
+
+  const attempted = trackWrites(store, expectedScope);
+
+  await expect(store.commit([
+    {
+      operation: "create",
+      collection: "contacts",
+      id: "contact_alpha",
+      value: {id: "contact_alpha"}
+    },
+    {
+      operation: "create",
+      collection: "contactidentities",
+      id: "identity_alpha",
+      value: {id: "identity_alpha"}
+    }
+  ])).rejects.toThrow("lost commit acknowledgement");
+
+  expect(attempted).toHaveLength(2);
+
+  expect(attempted.every(
+    x => x.confirmed === false
+  )).toBe(true);
+
+  await expect(cleanup({
+    store, attempted,
+    scope: expectedScope,
+    deleteFn
+  })).rejects.toThrow("manual reconciliation");
+
+  expect(store.rows.size).toBe(0);
+});
+
+test("atomic probe refuses unrelated collections before writing", async () => {
+  const store = new MemoryStore();
+
+  const attempted = trackWrites(store, expectedScope);
+
+  await expect(store.commit([
+    {
+      operation: "create",
+      collection: "contacts",
+      id: "contact_alpha",
+      value: {id: "contact_alpha"}
+    },
+    {
+      operation: "create",
+      collection: "unrelated",
+      id: "unrelated_alpha",
+      value: {id: "unrelated_alpha"}
+    }
+  ])).rejects.toThrow();
+
+  expect(store.rows.size).toBe(0);
+  expect(attempted).toHaveLength(0);
+});
+
+test("atomic probe refuses replacements outside its scope", async () => {
+  const store = new MemoryStore();
+
+  await store.create(
+    "contacts",
+    "contact_alpha",
+    {id: "contact_alpha", e2eProbeScope: "another-probe"}
+  );
+
+  const row = await store.get(
+    "contacts", "contact_alpha"
+  );
+
+  trackWrites(store, expectedScope);
+
+  await expect(store.commit([
+    {
+      operation: "replace",
+      collection: "contacts",
+      id: "contact_alpha",
+      value: row.value,
+      expectedVersion: row.version
+    }
+  ])).rejects.toThrow();
+
+  expect(await store.get(
+    "contacts", "contact_alpha"
+  )).toEqual(row);
 });

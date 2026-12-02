@@ -3,6 +3,8 @@ const crypto = require("crypto");
 const { StoreConflict } = require("./storage");
 const {resolvePublicContactId} =
   require("./publicIdentityCompatibility");
+const {persistAtomicPublicInquiry} =
+  require("./atomicPublicIntake");
 const {recordApplication} =
   require("./applicationTracking");
 const {recordHandoff} =
@@ -77,6 +79,16 @@ class CRM {
   const consent=input.consent;
   if(!consent||typeof consent!=="object"||consent.recording!==true)
     throw Object.assign(new Error("Consent to record information is required"),{status:400});
+  // Both production and staging public rental intake
+  // participate in the same atomic identity registry.
+  if(origin==="public" &&
+     domain==="rental" &&
+     ["rental-live","rental-staging"].includes(this.scope)) {
+    return persistAtomicPublicInquiry(this,{
+      contact,targetId,source,interest,consent
+    },{actor});
+  }
+
   const marketingEmail=consent.email===true;
   const marketingSms=consent.sms===true;
   const key=hash(this.scope+"|"+(contact.email||contact.phone));

@@ -16,7 +16,14 @@ const REQUIRED = Object.freeze({
   CRM_EMAIL_TEST_ENABLED: "false",
   CRM_E2E_PROBE_APPROVAL: "VERIFY_STAGING_CRM_E2E"
 });
-const COLLECTIONS = Object.freeze(["contacts", "engagements", "interactions", "tasks", "audits"]);
+const COLLECTIONS = Object.freeze([
+  "contacts",
+  "contactidentities",
+  "engagements",
+  "interactions",
+  "tasks",
+  "audits"
+]);
 const ALLOWED = new Set(COLLECTIONS);
 
 function validate(env) {
@@ -58,6 +65,83 @@ function trackWrites(store, scope) {
     }
     return replace(collection, id, value, version);
   };
+
+  // Atomic intake must receive the same ownership labels and
+  // acknowledgement tracking as individual document writes.
+  const commit = store.commit.bind(store);
+
+  store.commit = async writes => {
+    if (!Array.isArray(writes) || !writes.length) {
+      throw Error("Invalid CRM E2E atomic batch");
+    }
+
+    const attempts = [];
+
+    // Validate the complete batch before any storage mutation.
+    const prepared = writes.map(write => {
+      if (!write ||
+          !ALLOWED.has(write.collection) ||
+          !/^[a-zA-Z0-9_-]{8,120}$/.test(write.id || "") ||
+          !write.value ||
+          write.value.id !== write.id ||
+          !["create", "replace"].includes(write.operation)) {
+        throw Error("Unexpected CRM E2E atomic write");
+      }
+
+      if (write.operation === "replace") {
+        if (write.value.e2eProbeScope !== scope ||
+            !write.expectedVersion) {
+          throw Error("Unexpected CRM E2E atomic update");
+        }
+
+        return write;
+      }
+
+      attempts.push({
+        collection: write.collection,
+        id: write.id,
+        confirmed: false
+      });
+
+      return {
+        ...write,
+        value: {
+          ...write.value,
+          e2eProbeScope: scope
+        }
+      };
+    });
+
+    // Validate ownership of replacement targets as well as
+    // their proposed values.
+    for (const write of prepared) {
+      if (write.operation !== "replace") continue;
+
+      const current = await store.get(
+        write.collection, write.id
+      );
+
+      if (!current ||
+          current.value.e2eProbeScope !== scope ||
+          current.value.id !== write.id ||
+          current.version !== write.expectedVersion) {
+        throw Error("Unexpected CRM E2E replacement target");
+      }
+    }
+
+    // Record every attempted creation before the network call.
+    attempted.push(...attempts);
+
+    const result = await commit(prepared);
+
+    // An exception leaves the batch unacknowledged.
+    for (const attempt of attempts) {
+      attempt.confirmed = true;
+    }
+
+    return result;
+  };
+
   return attempted;
 }
 async function deleteDocument({ store, collection, id, version }) {
@@ -111,7 +195,9 @@ async function run({
   const scope = probeScope(uuid());
   const store = storeFactory(scope);
   if (!store || typeof store.create !== "function" || typeof store.get !== "function" ||
-      typeof store.list !== "function" || typeof store.replace !== "function") {
+      typeof store.list !== "function" ||
+      typeof store.replace !== "function" ||
+      typeof store.commit !== "function") {
     throw Error("CRM E2E store unavailable");
   }
   const attempted = trackWrites(store, scope);
