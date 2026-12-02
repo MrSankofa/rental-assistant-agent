@@ -72,7 +72,7 @@ describe("Phase 25D Detroit inquiry UI", () => {
 
   test("Detroit interest uses staff-reviewed inquiry rather than booking", () => {
     expect(html).toContain(
-      'detroit ? "General property question"'
+      'detroit || dearborn ? "General property question"'
     );
     expect(html).toContain("Register Detroit interest");
     expect(html).toContain(
@@ -90,6 +90,35 @@ describe("Phase 25D Detroit inquiry UI", () => {
   test("typed tour requests require verified Dearborn Heights context", () => {
     expect(html).toContain(
       '!scheduleTourJump.hidden && currentPropertyId === "ziegler"'
+    );
+  });
+});
+
+describe("Phase 25D symmetrical property inquiries", () => {
+  test("both properties have dedicated interest buttons", () => {
+    expect(html).toContain('id="dearbornInquiryJump"');
+    expect(html).toContain('id="detroitInquiryJump"');
+    expect(html).toContain("I'm interested in Dearborn Heights");
+    expect(html).toContain("I'm interested in Detroit");
+  });
+
+  test("Dearborn interest is separate from tour scheduling", () => {
+    expect(html).toContain('openLeadForm("dearborn")');
+    expect(html).toContain("Register Dearborn Heights interest");
+    expect(html).toContain(
+      'detroit || dearborn ? "General property question"'
+    );
+    expect(html).toContain(
+      "Your Dearborn Heights rental interest has been recorded"
+    );
+  });
+
+  test("Dearborn interest requires enabled production intake", () => {
+    expect(html).toContain(
+      "dearbornInquiryJump.hidden = false"
+    );
+    expect(html).toContain(
+      "dearborn ? dearbornInquiryJump"
     );
   });
 });

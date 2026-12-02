@@ -290,6 +290,11 @@ function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAva
     ${guidedShowingFormAvailable ?
       '- If a visitor expresses interest in viewing the Dearborn Heights rental, suggest the "Schedule a tour" action. It collects first name, last name, and at least one contact method: email or phone. Do not ask for contact details in free-text chat.' : '' }
 
+    PROPERTY INTEREST REGISTRATION:
+    ${followUpFormAvailable ?
+      '- Visitors interested in Dearborn Heights may use the "I\'m interested in Dearborn Heights" action when available. This records an inquiry for staff review without booking a tour or submitting an application.' :
+      '- Do not direct visitors to unavailable inquiry forms.'}
+
     DETROIT ADVANCE INQUIRIES:
     ${followUpFormAvailable ?
       '- Detroit prospects may register advance interest using the "I\'m interested in Detroit" action when it is available on the page. They may also choose Detroit in the human follow-up form. These are staff-reviewed inquiries, not confirmed tours, applications, waitlist positions or guaranteed notifications.' :

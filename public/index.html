@@ -147,14 +147,15 @@
           <div class="message assistant welcome-message">
           <span class="eyebrow">Welcome</span>
           <h2 id="guideHeading">Not sure where to start?</h2>
-          <p>Hi! I'm your rental assistant. Ask me a question, or choose a starting point below. I can help you explore a rental, find its showing link, and understand application timing.</p>
+          <p>Hi! I'm your rental assistant. Ask me a question, or choose a starting point below. I can help you explore a rental, register your interest, schedule available showings, and understand application timing.</p>
           <div id="assistantActions" class="assistant-actions">
             <div id="suggestions" class="suggestion-list" role="group" aria-label="Suggested questions"></div>
             <button id="scheduleTourJump" class="secondary-action" type="button" hidden>Schedule a tour</button>
+            <button id="dearbornInquiryJump" class="secondary-action" type="button" hidden>I'm interested in Dearborn Heights</button>
             <button id="detroitInquiryJump" class="secondary-action" type="button" hidden>I'm interested in Detroit</button>
             <button id="humanHelpJump" class="secondary-action" type="button" hidden>Speak with a human</button>
           </div>
-          <div class="journey">Explore a property &rarr; Schedule through its verified link &rarr; Apply when available &rarr; Staff review</div>
+          <div class="journey">Explore a property &rarr; Register interest &rarr; Schedule when available &rarr; Apply when available &rarr; Staff review</div>
           </div>
         </div>
         <div id="contactIntakeTurn" class="chat-turn assistant" hidden>
@@ -228,6 +229,7 @@
     const scheduleTourJump = document.getElementById("scheduleTourJump");
     const humanHelpJump = document.getElementById("humanHelpJump");
     const detroitInquiryJump = document.getElementById("detroitInquiryJump");
+    const dearbornInquiryJump = document.getElementById("dearbornInquiryJump");
     const contactIntake = document.getElementById("contactIntake");
     const contactIntakeTurn = document.getElementById("contactIntakeTurn");
     const showingNextTurn = document.getElementById("showingNextTurn");
@@ -239,10 +241,12 @@
       const showing = mode === "showing";
       const human = mode === "human";
       const detroit = mode === "detroit";
+      const dearborn = mode === "dearborn";
 
-      if (!showing && !human && !detroit) return false;
+      if (!showing && !human && !detroit && !dearborn) return false;
 
       const trigger = detroit ? detroitInquiryJump :
+        dearborn ? dearbornInquiryJump :
         showing ? scheduleTourJump : humanHelpJump;
       if (trigger.hidden) return false;
 
@@ -252,11 +256,14 @@
 
       document.getElementById("intakeEyebrow").textContent =
         detroit ? "Detroit rental interest" :
+        dearborn ? "Dearborn Heights rental interest" :
         showing ? "Schedule a tour" : "Speak with a human";
 
       document.getElementById("contactHeading").textContent =
         detroit
           ? "Register your interest in the Detroit rental."
+          : dearborn
+            ? "Register your interest in the Dearborn Heights rental."
           : showing
             ? "Let's schedule your Dearborn Heights tour."
             : "Have the landlord or property manager contact you.";
@@ -264,6 +271,8 @@
       document.getElementById("leadDescription").textContent =
         detroit
           ? "The Detroit rental has anticipated upcoming availability. Provide your name and contact information to register your interest for staff review. This does not book a tour or submit an application."
+          : dearborn
+          ? "Provide your name and contact information to register your interest in Dearborn Heights for staff review. This does not book a tour or submit an application."
           : showing
           ? "Provide your first name, last name, and either an email address or phone number. After your inquiry is recorded, you can continue to available showing times."
           : "Provide your first name, last name, and either an email address or phone number. Your request will be recorded so the landlord or property manager can review it and reach out.";
@@ -273,13 +282,15 @@
 
       document.getElementById("submitInquiry").textContent =
         detroit ? "Register Detroit interest" :
+        dearborn ? "Register Dearborn Heights interest" :
         showing ? "Continue to showing times" : "Request human follow-up";
 
       leadForm.dataset.intent = detroit ? "detroit" :
+        dearborn ? "dearborn" :
         showing ? "showing" : "human";
 
       leadForm.elements.namedItem("interest").value =
-        detroit ? "General property question" :
+        detroit || dearborn ? "General property question" :
         showing ? "Tour inquiry" : "Human follow-up";
 
       contactIntake.hidden = false;
@@ -296,6 +307,12 @@
     scheduleTourJump.addEventListener("click", () => {
       addMessage("I'd like to schedule a tour.", "user");
       openLeadForm("showing");
+    });
+
+    dearbornInquiryJump.addEventListener("click", () => {
+      addMessage("I'm interested in the Dearborn Heights rental.", "user");
+      currentPropertyId = "ziegler";
+      openLeadForm("dearborn");
     });
 
     detroitInquiryJump.addEventListener("click", () => {
@@ -391,6 +408,7 @@
         propertySelect.value = "ziegler";
         propertySelect.disabled = false;
         detroitInquiryJump.hidden = false;
+        dearbornInquiryJump.hidden = false;
         const interest = leadForm.elements.namedItem("interest");
         const choice = document.createElement("select");
         choice.name = "interest";
@@ -485,6 +503,8 @@
           ? "Your contact details are saved. Now select a showing time using Calendly. Nothing is booked yet."
           : intent === "detroit"
             ? "Your Detroit rental interest has been recorded for staff review. No tour or application has been booked."
+          : intent === "dearborn"
+            ? "Your Dearborn Heights rental interest has been recorded for staff review. No tour or application has been booked."
           : intent === "human"
             ? "Your request to speak with a human has been recorded for staff review. The landlord or property manager can see the request and your contact information. No automatic message has been sent."
             : "Thank you. Your inquiry has been recorded for staff review. No showing has been booked and no automatic message has been sent.", "assistant");
