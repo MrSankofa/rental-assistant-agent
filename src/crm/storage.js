@@ -8,6 +8,47 @@ class StoreConflict extends Error {
   }
 }
 
+
+// Validate the entire batch before applying any write.
+function validateCommit(writes) {
+  if (!Array.isArray(writes) ||
+      writes.length < 1 || writes.length > 100) {
+    throw new Error("Invalid atomic write batch");
+  }
+
+  const seen = new Set();
+
+  return writes.map(write => {
+    if (!write ||
+        !["create", "replace"].includes(write.operation) ||
+        typeof write.collection !== "string" ||
+        typeof write.id !== "string" ||
+        !/^[a-z][a-z0-9-]{2,40}$/.test(write.collection) ||
+        !/^[a-zA-Z0-9_-]{8,120}$/.test(write.id) ||
+        !write.value ||
+        typeof write.value !== "object" ||
+        Array.isArray(write.value)) {
+      throw new Error("Invalid atomic write");
+    }
+
+    if (write.operation === "replace" &&
+        (typeof write.expectedVersion !== "string" ||
+         !write.expectedVersion)) {
+      throw new StoreConflict();
+    }
+
+    const key = write.collection + "/" + write.id;
+
+    if (seen.has(key)) {
+      throw new Error("Duplicate document in atomic batch");
+    }
+
+    seen.add(key);
+
+    return {...write, value: copy(write.value)};
+  });
+}
+
 // Only for unit tests and local demonstrations. Never use in production.
 class MemoryStore {
   constructor() { this.rows = new Map(); }
@@ -28,6 +69,40 @@ class MemoryStore {
     if (!current || String(current.version) !== String(expectedVersion)) throw new StoreConflict();
     this.rows.set(key, { value: copy(value), version: current.version + 1 });
   }
+
+  async commit(writes) {
+    const operations = validateCommit(writes);
+    const prepared = [];
+
+    // Do not yield between checking and applying the batch.
+    for (const write of operations) {
+      const key = this.key(write.collection, write.id);
+      const current = this.rows.get(key);
+
+      if (write.operation === "create" && current) {
+        throw new StoreConflict();
+      }
+
+      if (write.operation === "replace" &&
+          (!current ||
+           String(current.version) !== write.expectedVersion)) {
+        throw new StoreConflict();
+      }
+
+      prepared.push([
+        key,
+        {
+          value: write.value,
+          version: current ? current.version + 1 : 1
+        }
+      ]);
+    }
+
+    for (const [key, row] of prepared) {
+      this.rows.set(key, row);
+    }
+  }
+
   async list(collection, limit = 200) {
     return [...this.rows.entries()]
       .filter(([key]) => key.startsWith(collection + "/"))
@@ -87,6 +162,17 @@ class FirestoreStore {
     });
     if (response.status === 404) return { missing: true };
     if (response.status === 409 || response.status === 412) throw new StoreConflict();
+    if (response.status === 400 &&
+        url.endsWith("/documents:commit")) {
+      const details = await response.json().catch(() => null);
+
+      if (["FAILED_PRECONDITION", "ABORTED", "ALREADY_EXISTS"]
+          .includes(details?.error?.status)) {
+        throw new StoreConflict();
+      }
+
+      throw new Error("Firestore atomic commit failed with 400");
+    }
     if (!response.ok) throw new Error("Firestore " + method + " failed with " + response.status);
     return response.json();
   }
@@ -117,6 +203,45 @@ class FirestoreStore {
     const result = await this.request("PATCH", url, this.encode(value));
     if (result.missing) throw new StoreConflict();
   }
+
+  async commit(writes) {
+    const operations = validateCommit(writes);
+
+    const encoded = operations.map(write => {
+      const path = this.path(write.collection, write.id);
+      const name = path.split("/v1/")[1];
+
+      const currentDocument = write.operation === "create"
+        ? {exists: false}
+        : {updateTime: write.expectedVersion};
+
+      return {
+        update: {
+          name,
+          ...this.encode(write.value)
+        },
+        ...(write.operation === "replace"
+          ? {updateMask: {fieldPaths: ["payload"]}}
+          : {}),
+        currentDocument
+      };
+    });
+
+    const endpoint =
+      this.base.split("/documents/scopes/")[0] +
+      "/documents:commit";
+
+    const result = await this.request(
+      "POST", endpoint, {writes: encoded}
+    );
+
+    if (result.missing) {
+      throw new StoreConflict();
+    }
+
+    return result;
+  }
+
   async list(collection, limit = 200) {
     const records = [];
     let nextToken = "";
