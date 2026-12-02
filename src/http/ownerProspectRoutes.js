@@ -1,0 +1,292 @@
+"use strict";
+
+const {stagingStaffEnabled} =
+  require("../crm/staff");
+
+const {createManualProspect} =
+  require("../crm/manualProspects");
+
+const {editContact} =
+  require("../crm/contactEditing");
+
+const fail = (status,message) =>
+  Object.assign(new Error(message),{status});
+
+const creationFields = new Set([
+  "name","email","phone","source",
+  "externalReference","targetId","interest",
+  "notes","recordingConfirmed"
+]);
+
+function ownerProspectsEnabled(env) {
+  return Boolean(
+    stagingStaffEnabled(env) &&
+    env.PHASE26_OWNER_PROSPECTS_ENABLED === "true" &&
+    env.CRM_DELIVERY_MODE === "disabled" &&
+    env.CRM_REAL_STAFF_ENABLED !== "true" &&
+    env.CRM_REAL_INTAKE_ENABLED !== "true" &&
+    env.CRM_PUBLIC_INTAKE_ENABLED !== "true" &&
+    env.CRM_PRODUCTION_EMAIL_ENABLED !== "true" &&
+    !env.FIRESTORE_EMULATOR_HOST
+  );
+}
+
+function reply(res,status,value) {
+  res.writeHead(status,{
+    "Content-Type":"application/json; charset=utf-8",
+    "Cache-Control":"private, no-store",
+    "X-Content-Type-Options":"nosniff"
+  });
+
+  res.end(JSON.stringify(value));
+}
+
+async function readBody(req) {
+  const chunks = [];
+  let bytes = 0;
+
+  for await (const chunk of req) {
+    const buffer = Buffer.from(chunk);
+
+    bytes += buffer.length;
+
+    if (bytes > 8192) {
+      throw fail(413,"Request too large");
+    }
+
+    chunks.push(buffer);
+  }
+
+  let body;
+
+  try {
+    body = JSON.parse(
+      Buffer.concat(chunks).toString("utf8")
+    );
+  } catch (_) {
+    throw fail(400,"Invalid JSON");
+  }
+
+  if (!body ||
+      typeof body !== "object" ||
+      Array.isArray(body)) {
+    throw fail(400,"JSON object required");
+  }
+
+  return body;
+}
+
+// Deliberately fictional-only until production acceptance.
+function requireFictional(body) {
+  if (Object.hasOwn(body,"name") &&
+      (
+        typeof body.name !== "string" ||
+        !/^Fictional\s+/i.test(body.name.trim())
+      )) {
+    throw fail(400,"Use a fictional staging name");
+  }
+
+  if (body.email &&
+      (
+        typeof body.email !== "string" ||
+        !/@example\.test$/i.test(body.email.trim())
+      )) {
+    throw fail(400,"Use an example.test email");
+  }
+
+  if (body.phone) {
+    throw fail(400,"Phone numbers disabled in staging");
+  }
+}
+
+async function loadContact(crm,contactId) {
+  const row = await crm.store.get(
+    "contacts",contactId
+  );
+
+  if (!row) {
+    throw fail(404,"Contact not found");
+  }
+
+  if (
+    row.value.archivedAt ||
+    (row.value.scope && row.value.scope !== crm.scope)
+  ) {
+    throw fail(409,"Contact requires staff review");
+  }
+
+  requireFictional(row.value);
+
+  return {
+    contactId,
+    name:row.value.name,
+    email:row.value.email || "",
+    phone:row.value.phone || "",
+    provisional:row.value.provisional === true,
+    version:row.version
+  };
+}
+
+async function handleOwnerProspectRoute({
+  req,res,pathname,crm,
+  env={},verifyActor
+}) {
+  const collection =
+    pathname === "/api/staff/prospects";
+
+  const contactPath = pathname.match(
+    /^\/api\/staff\/prospects\/(c_[a-f0-9]{40})$/
+  );
+
+  const engagementPath = pathname.match(
+    /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})$/
+  );
+
+  if (!collection && !contactPath && !engagementPath) {
+    return false;
+  }
+
+  if (
+    !ownerProspectsEnabled(env) ||
+    crm?.scope !== "rental-staging" ||
+    crm.store?.databaseId !== "rental-email-staging" ||
+    typeof verifyActor !== "function"
+  ) {
+    reply(res,404,{error:"Not found"});
+    return true;
+  }
+
+  const creating = collection && req.method === "POST";
+  const editing = contactPath && req.method === "POST";
+  const reading = (contactPath || engagementPath) &&
+    req.method === "GET";
+
+  if (!creating && !editing && !reading) {
+    reply(res,405,{error:"Method not allowed"});
+    return true;
+  }
+
+  if (creating || editing) {
+    if (!env.PUBLIC_ORIGIN ||
+        req.headers.origin !== env.PUBLIC_ORIGIN ||
+        req.headers["sec-fetch-site"] === "cross-site") {
+      reply(res,403,{error:"Origin not allowed"});
+      return true;
+    }
+
+    if (!/^application\/json(?:\s*;\s*charset=utf-8)?\s*$/i
+      .test(req.headers["content-type"] || "")) {
+      reply(res,415,{error:"JSON request required"});
+      return true;
+    }
+  }
+
+  let actor;
+
+  try {
+    const assertion =
+      req.headers["x-goog-iap-jwt-assertion"];
+
+    if (typeof assertion !== "string" ||
+        !assertion || assertion.length > 8192) {
+      throw Error("Missing assertion");
+    }
+
+    actor = await verifyActor(assertion);
+
+    if (
+      typeof actor !== "string" ||
+      !/^staff:accounts\.google\.com:[0-9]{6,30}$/
+        .test(actor)
+    ) {
+      throw Error("Invalid verified identity");
+    }
+  } catch (_) {
+    reply(res,403,{
+      error:"Verified staff identity required"
+    });
+
+    return true;
+  }
+
+  try {
+    if (creating) {
+      const body = await readBody(req);
+
+      if (Object.keys(body).some(
+        key => !creationFields.has(key)
+      )) {
+        throw fail(400,"Unexpected prospect field");
+      }
+
+      requireFictional(body);
+
+      const result = await createManualProspect(
+        crm,body,{actor}
+      );
+
+      reply(
+        res,
+        result.engagementCreated ? 201 : 200,
+        result
+      );
+
+      return true;
+    }
+
+    if (editing) {
+      await loadContact(crm,contactPath[1]);
+
+      const body = await readBody(req);
+
+      requireFictional(body);
+
+      const result = await editContact(
+        crm,contactPath[1],body,{actor}
+      );
+
+      reply(res,200,result);
+
+      return true;
+    }
+
+    let contactId = contactPath?.[1];
+
+    if (engagementPath) {
+      const row = await crm.store.get(
+        "engagements",engagementPath[1]
+      );
+
+      if (!row ||
+          row.value.domain !== "rental" ||
+          row.value.archivedAt) {
+        throw fail(404,"Engagement unavailable");
+      }
+
+      contactId = row.value.contactId;
+    }
+
+    reply(
+      res,200,
+      await loadContact(crm,contactId)
+    );
+  } catch (error) {
+    const status = [400,403,404,409,413]
+      .includes(error.status)
+      ? error.status
+      : 500;
+
+    reply(res,status,{
+      error:status === 500
+        ? "Prospect operation unavailable"
+        : error.message
+    });
+  }
+
+  return true;
+}
+
+module.exports = {
+  ownerProspectsEnabled,
+  handleOwnerProspectRoute
+};

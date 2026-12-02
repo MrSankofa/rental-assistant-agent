@@ -5,6 +5,10 @@ const { requestPath } = require("./src/http/requestPath");
 const {handleLeaseOwnerRoute} = require("./src/http/leaseOwnerRoutes");
 const {enabled:leaseEnabled,makeWorkflow:makeLeaseWorkflow} = require("./src/crm/leaseStaffIntegration");
 const { verifyIapIdentity } = require("./src/http/iapIdentity");
+const {
+  ownerProspectsEnabled,
+  handleOwnerProspectRoute
+} = require("./src/http/ownerProspectRoutes");
 const { handleCalendlyWebhook } = require("./src/http/calendlyWebhookRoute");
 const { askAI } = require("./src/agent/openai");
 const { handleProspectSession, parseSessionCookie, authorizedOrigin } = require("./src/http/prospectSessionRoutes");
@@ -215,6 +219,26 @@ const server = http.createServer(async (req, res) => {
       }
       return;
     }
+    if (
+      pathname === "/api/staff/prospects" ||
+      pathname.startsWith("/api/staff/prospects/")
+    ) {
+      if (await handleOwnerProspectRoute({
+        req,res,pathname,crm,
+        env:process.env,
+        verifyActor:async assertion => {
+          const staff = await verifyIapIdentity(
+            assertion,{
+              allowedEmails:process.env.CRM_STAFF_ALLOWED_EMAILS
+            }
+          );
+          return staff.actor;
+        }
+      })) return;
+
+      sendJson(res,404,{error:"Not found"});
+      return;
+    }
     if (pathname.startsWith("/api/staff/leases/")) {
       if (await handleLeaseOwnerRoute({req,res,pathname,
         workflow:leaseWorkflow,enabled:leaseWorkflowEnabled})) return;
@@ -228,6 +252,8 @@ const server = http.createServer(async (req, res) => {
         const dashboard = summarizeDashboard(
           contacts, engagements, tasks,
           {deliveryMode:deliveryMode(process.env),workspace:liveStaffMode?"live":"staging",actionsEnabled:liveStaffMode&&actionsEnabled(process.env)});
+        dashboard.ownerProspectsEnabled =
+          ownerProspectsEnabled(process.env);
         dashboard.leaseOwnerWorkflowEnabled = leaseWorkflowEnabled;
         dashboard.phase24Enabled = liveStaffMode && phase24Enabled(process.env);
         if (dashboard.phase24Enabled) {
