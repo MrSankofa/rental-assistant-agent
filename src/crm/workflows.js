@@ -1,6 +1,8 @@
 "use strict";
 const crypto = require("crypto");
 const { StoreConflict } = require("./storage");
+const {resolvePublicContactId} =
+  require("./publicIdentityCompatibility");
 const {recordApplication} =
   require("./applicationTracking");
 const {recordHandoff} =
@@ -79,12 +81,31 @@ class CRM {
   const marketingSms=consent.sms===true;
   const key=hash(this.scope+"|"+(contact.email||contact.phone));
   // Atomic contact identifier prevents duplicate records for repeated stable contact input.
-  const contactId="c_"+key.slice(0,40);
+  const contactId=origin==="public" && domain==="rental"
+    ? await resolvePublicContactId(this,contact)
+    : "c_"+key.slice(0,40);
   const newContact={id:contactId,...contact,consent:{recording:true,email:marketingEmail,sms:marketingSms,at:now,source},createdAt:now,updatedAt:now};
   const inserted=await this.store.create("contacts",contactId,newContact);
   if(!inserted) {
     const existing=await this.store.get("contacts",contactId);
     if(!existing) throw new StoreConflict();
+    if(existing.value.archivedAt) {
+      throw Object.assign(
+        new Error("Existing contact requires staff review"),
+        {status:409}
+      );
+    }
+
+    if(origin==="public" && domain==="rental" &&
+       [contact.email && existing.value.email!==contact.email,
+        contact.phone && existing.value.phone!==contact.phone]
+          .some(Boolean)) {
+      throw Object.assign(
+        new Error("Existing contact requires staff review"),
+        {status:409}
+      );
+    }
+
     // Conflicting identity information cannot silently overwrite an earlier contact.
     if(existing.value.name.toLowerCase()!==contact.name.toLowerCase()) {
       throw Object.assign(new Error("Existing contact requires staff review"),{status:409});

@@ -7,6 +7,8 @@ const {offerStagingShowing}=require("./stagingShowingHandoff");
 const {safeCalendlyLink}=require("./prospectJourney");
 
 const crypto = require("crypto");
+const {resolvePublicContactId} =
+  require("./publicIdentityCompatibility");
 
 // Called only after the real inquiry has passed validation,
 // Turnstile verification, and durable CRM intake.
@@ -19,8 +21,8 @@ async function offerRealTour(crm, validated) {
   const hash = value => crypto.createHash("sha256")
     .update(value).digest("hex").slice(0, 40);
 
-  const contactId = "c_" + hash(
-    crm.scope + "|" + validated.email
+  const contactId = await resolvePublicContactId(
+    crm, validated
   );
   const engagementId = "e_" + hash(
     contactId + "|rental|ziegler"
