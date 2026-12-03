@@ -53,9 +53,11 @@ test("showing interest opens minimal first-and-last-name intake before link",()=
   expect(html).toContain('function openLeadForm(mode)');
   expect(html).toContain('openLeadForm("showing")');
   expect(html).toContain('openLeadForm("human")');
-  expect(html).toContain('propertySelect.value = "ziegler"');
+  expect(html).toContain('propertySelect.value = detroit ? "virginia"');
+  expect(html).toContain('? currentPropertyId : ""');
+  expect(html).toContain('propertySelect.value = ""');
   expect(html).toContain('showing ? "Tour inquiry" : "Human follow-up"');
-  expect(html).toContain('showing ? "Continue to showing times"');
+  expect(html).toContain('showing ? "Request a tour"');
   expect(html).toContain('String(values.get("firstName") || "").trim()');
   expect(html).toContain('String(values.get("lastName") || "").trim()');
   expect(html).toContain('Phone-only inquiries may require staff review');
@@ -84,12 +86,20 @@ describe("Phase 25D Detroit inquiry UI", () => {
     expect(html).not.toContain(
       'if (option.value === "virginia") option.disabled = true'
     );
-    expect(html).toContain("!(human && isLiveIntake)");
+    expect(html).toContain("!((human || showing) && isLiveIntake)");
   });
 
-  test("typed tour requests require verified Dearborn Heights context", () => {
-    expect(html).toContain(
+  test("typed tour requests support both properties without silently defaulting", () => {
+    expect(html).not.toContain(
       '!scheduleTourJump.hidden && currentPropertyId === "ziegler"'
+    );
+
+    expect(html).toContain(
+      'Which rental would you like to tour?'
+    );
+
+    expect(html).toContain(
+      'Please select the rental property.'
     );
   });
 });
@@ -119,6 +129,88 @@ describe("Phase 25D symmetrical property inquiries", () => {
     );
     expect(html).toContain(
       "dearborn ? dearbornInquiryJump"
+    );
+  });
+});
+
+describe("Phase 26O6 property-aware tour routing", () => {
+  test("live intake starts without a default property", () => {
+    expect(html).toContain('propertySelect.value = "";');
+  });
+
+  test("tour requests expose the property selector", () => {
+    expect(html).toContain(
+      "!((human || showing) && isLiveIntake)"
+    );
+
+    expect(html).toMatch(
+      /<select name="targetId" required>/
+    );
+  });
+
+  test("unknown property selection cannot be submitted", () => {
+    expect(html).toContain(
+      '!["ziegler","virginia"].includes(selectedTarget)'
+    );
+
+    expect(html).toContain(
+      'Please select the rental property.'
+    );
+  });
+
+  test("Detroit tour requests remain staff-assisted", () => {
+    expect(html).toContain(
+      'intent === "showing" && selectedTarget === "virginia"'
+    );
+
+    expect(html).toContain(
+      "Your Detroit tour request has been recorded for staff review. No tour has been booked."
+    );
+  });
+
+  test("Calendly handoff must match the submitted property", () => {
+    expect(html).toMatch(
+      /selectedTarget === "ziegler"\s*&&\s*steps.propertyId === selectedTarget/
+    );
+
+    expect(html).toContain(
+      'steps.bookingRecorded === false'
+    );
+  });
+
+  test("reopening the form clears previous showing links", () => {
+    expect(html).toContain(
+      'showingNextTurn.hidden = true'
+    );
+
+    expect(html).toContain(
+      'document.getElementById("showingNextLink").removeAttribute("href")'
+    );
+  });
+
+  test("tour intent survives disabled interest selector", () => {
+    expect(html).toContain(
+      "interestField.disabled = showing"
+    );
+
+    expect(html).toMatch(
+      /interest:intent === "showing"\s*\?\s*"Tour inquiry"/
+    );
+  });
+
+  test("both-property discussion requires clarification", () => {
+    expect(html).toMatch(
+      /if \(mentionsDetroit && mentionsDearborn\) \{\s*currentPropertyId = null;/
+    );
+  });
+
+  test("explicit property context overrides the model hint", () => {
+    expect(html).toMatch(
+      /else if \(mentionsDetroit\) \{\s*currentPropertyId = "virginia";/
+    );
+
+    expect(html).toMatch(
+      /else if \(mentionsDearborn\) \{\s*currentPropertyId = "ziegler";/
     );
   });
 });

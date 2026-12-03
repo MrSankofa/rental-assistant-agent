@@ -264,9 +264,12 @@
         showing ? scheduleTourJump : humanHelpJump;
       if (trigger.hidden) return false;
 
-      propertySelect.value = detroit ||
-        (human && isLiveIntake && currentPropertyId === "virginia")
-        ? "virginia" : "ziegler";
+      propertySelect.value = detroit ? "virginia" :
+        dearborn ? "ziegler" :
+        isLiveIntake
+          ? (["ziegler","virginia"].includes(currentPropertyId)
+              ? currentPropertyId : "")
+          : "ziegler";
 
       document.getElementById("intakeEyebrow").textContent =
         detroit ? "Detroit rental interest" :
@@ -279,7 +282,7 @@
           : dearborn
             ? "Register your interest in the Dearborn Heights rental."
           : showing
-            ? "Let's schedule your Dearborn Heights tour."
+            ? "Which rental would you like to tour?"
             : "Have the landlord or property manager contact you.";
 
       document.getElementById("leadDescription").textContent =
@@ -288,24 +291,34 @@
           : dearborn
           ? "Provide your name and contact information to register your interest in Dearborn Heights for staff review. This does not book a tour or submit an application."
           : showing
-          ? "Provide your first name, last name, and either an email address or phone number. After your inquiry is recorded, you can continue to available showing times."
+          ? "Select the property you want to tour and provide your contact information. Dearborn Heights offers online scheduling. Detroit tour requests are reviewed by staff. Submitting this form does not confirm a booking."
           : "Provide your first name, last name, and either an email address or phone number. Your request will be recorded so the landlord or property manager can review it and reach out.";
 
       document.getElementById("inquiryExtraFields").hidden =
-        !(human && isLiveIntake);
+        !((human || showing) && isLiveIntake);
 
       document.getElementById("submitInquiry").textContent =
         detroit ? "Register Detroit interest" :
         dearborn ? "Register Dearborn Heights interest" :
-        showing ? "Continue to showing times" : "Request human follow-up";
+        showing ? "Request a tour" : "Request human follow-up";
 
       leadForm.dataset.intent = detroit ? "detroit" :
         dearborn ? "dearborn" :
         showing ? "showing" : "human";
 
-      leadForm.elements.namedItem("interest").value =
+      const interestField = leadForm.elements.namedItem("interest");
+
+      interestField.value =
         detroit || dearborn ? "General property question" :
         showing ? "Tour inquiry" : "Human follow-up";
+
+      if (isLiveIntake) {
+        interestField.disabled = showing;
+      }
+
+      showingNextTurn.hidden = true;
+      document.getElementById("showingNextStep").hidden = true;
+      document.getElementById("showingNextLink").removeAttribute("href");
 
       contactIntake.hidden = false;
       contactIntakeTurn.hidden = false;
@@ -419,7 +432,7 @@
           "Ask our staff about Dearborn Heights or Detroit. Your information is recorded so we can respond; submitting this form does not book a showing or send an automatic message.";
         document.getElementById("privacyLink").href = status.privacyUrl;
         document.getElementById("privacyNotice").hidden = false;
-        propertySelect.value = "ziegler";
+        propertySelect.value = "";
         propertySelect.disabled = false;
         detroitInquiryJump.hidden = false;
         dearbornInquiryJump.hidden = false;
@@ -444,6 +457,12 @@
       const email = String(values.get("email") || "").trim();
       const phone = String(values.get("phone") || "").trim();
       const intent = leadForm.dataset.intent || "";
+      const selectedTarget = values.get("targetId");
+
+      if (!["ziegler","virginia"].includes(selectedTarget)) {
+        status.textContent = "Please select the rental property.";
+        return;
+      }
 
       if (!email && !phone) {
         status.textContent = "Please provide an email address or phone number.";
@@ -474,7 +493,9 @@
             email,
             phone,
             targetId:values.get("targetId"), domain:"rental",
-            source:"rental-assistant-web",interest:values.get("interest")||"",
+            source:"rental-assistant-web",
+            interest:intent === "showing"
+              ? "Tour inquiry" : values.get("interest")||"",
             preferredChannel: email ? "email" : "none",
             consent: {
               recording: values.get("recording")==="on",
@@ -494,7 +515,9 @@
           // Show only the trusted link returned after recorded intake.
           // Calendly, not this page, confirms a booking.
           const steps = result.nextSteps || null;
-          if (steps && steps.showingAvailable && steps.propertyId === "ziegler" &&
+          if (steps && steps.showingAvailable &&
+              selectedTarget === "ziegler" &&
+              steps.propertyId === selectedTarget &&
               steps.bookingRecorded === false && typeof steps.showingUrl === "string") {
             const verified = new URL(steps.showingUrl);
             if (verified.protocol === "https:" && verified.hostname === "calendly.com") {
@@ -513,7 +536,9 @@
         contactIntakeTurn.hidden = true;
         const notice = document.getElementById("leadStatus");
         notice.textContent = "";
-        addMessage(result.nextSteps?.showingAvailable
+        addMessage(intent === "showing" && selectedTarget === "virginia"
+          ? "Your Detroit tour request has been recorded for staff review. No tour has been booked."
+          : result.nextSteps?.showingAvailable && selectedTarget === "ziegler"
           ? "Your contact details are saved. Now select a showing time using Calendly. Nothing is booked yet."
           : intent === "detroit"
             ? "Your Detroit rental interest has been recorded for staff review. No tour or application has been booked."
@@ -599,8 +624,8 @@
         chip.addEventListener("click", () => {
           if (button.disabled) return;
           if (["Schedule a tour"].includes(item.label) &&
-              !scheduleTourJump.hidden && propertySelect.value === "ziegler") {
-            addMessage("I'd like to schedule a showing at Dearborn Heights.", "user");
+              !scheduleTourJump.hidden) {
+            addMessage("I'd like to schedule a tour.", "user");
             openLeadForm("showing");
             return;
           }
@@ -742,7 +767,19 @@
         reply.appendChild(assistantActions);
         // This is only a property hint from a verified server-side lookup.
         // No contact details or conversation content are submitted automatically.
-        if (data.propertyId === "virginia" || data.propertyId === "ziegler") {
+        const mentionsDetroit =
+          /\b(?:detroit|virginia park|room\s*2[ab])\b/i.test(question);
+
+        const mentionsDearborn =
+          /\b(?:dearborn(?: heights)?|ziegler)\b/i.test(question);
+
+        if (mentionsDetroit && mentionsDearborn) {
+          currentPropertyId = null;
+        } else if (mentionsDetroit) {
+          currentPropertyId = "virginia";
+        } else if (mentionsDearborn) {
+          currentPropertyId = "ziegler";
+        } else if (data.propertyId === "virginia" || data.propertyId === "ziegler") {
           currentPropertyId = data.propertyId;
           if (isLiveIntake && contactIntakeTurn.hidden) {
             propertySelect.value = data.propertyId;
@@ -750,7 +787,7 @@
         }
         // An explicit typed request can also open the guided form.
         // General property questions never capture details automatically.
-        if (!scheduleTourJump.hidden && currentPropertyId === "ziegler" &&
+        if (!scheduleTourJump.hidden &&
             /\b(?:schedule|book|arrange)\s+(?:a\s+)?(?:showing|tour|visit)\b/i.test(question) &&
             !/\b(?:don't|do not|not going to|cancel)\b/i.test(question)) {
           openLeadForm("showing");
