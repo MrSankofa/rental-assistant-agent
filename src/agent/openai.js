@@ -1,5 +1,7 @@
 
 const https = require("https");
+const {renderGroundedListings} =
+  require("./roomListingGrounding");
 const {projectProperty} =
   require("./liveRentalInventory");
 const {operationalInstructions} =
@@ -469,7 +471,12 @@ async function askAI(question, previousResponseId = null, { followUpFormAvailabl
 
     if (calls.length === 0) {
       return {
-        answer: extractAnswer(response) || "No response generated.",
+        answer: renderGroundedListings({
+          question,
+          answer: extractAnswer(response) ||
+            "No response generated.",
+          inventory: currentInventory
+        }),
         responseId: response.id,
         ...formContext()
       };

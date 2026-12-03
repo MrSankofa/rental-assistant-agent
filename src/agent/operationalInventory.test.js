@@ -249,7 +249,7 @@ test("multi-intent instructions explicitly address payment and application reque
 
     for(const requirement of [
       "explicitly acknowledge their payment readiness",
-      "include the exact approved listing URL",
+      "The server supplies the exact approved listing URL",
       "provide the",
       "authorized follow-up instructions in the same response",
       "Acknowledge an intended move-in date",
