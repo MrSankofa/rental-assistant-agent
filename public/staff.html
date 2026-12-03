@@ -203,6 +203,27 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
 <h2 id="overviewTitle">Rental pipeline overview</h2>
 <div id="overview" aria-live="polite"></div>
 </section>
+<section id="rentalInventorySection" hidden>
+  <h2>Property Management</h2>
+  <p class="muted">
+    Manage rental prices, move-in availability,
+    tour requests and application listings.
+    Published changes are used by the Rental Assistant
+    on its next request.
+    Existing leases and prospect records are not changed.
+  </p>
+
+  <button id="inventoryLoad" type="button">
+    Load rental inventory
+  </button>
+
+  <p id="inventoryStatus" role="status"
+     aria-live="polite"></p>
+
+  <div id="rentalInventoryCards"
+       class="staff-task-grid"></div>
+</section>
+
 <section id="applicationLinkSection" hidden>
 <h2>Property application links</h2>
 <p class="muted">Manage official Zillow application links. Changes do not send email or approve existing invitations.</p>
@@ -781,6 +802,8 @@ async function reload(){
  try{
   const data=await json("/api/staff/dashboard");
   ownerProspectAvailability(data);
+  q("rentalInventorySection").hidden =
+    data.rentalInventoryEnabled !== true;
   const pipeline=q("pipeline"),tasks=q("tasks");pipeline.replaceChildren();tasks.replaceChildren();
   const live=data.workspace==="live";
   leaseSetAvailability(data);
@@ -1909,6 +1932,243 @@ q("leaseDownload").addEventListener("click",async()=>{
     currentLease.filenameBase+"-approved-for-manual-signing.docx");leaseNote("Approved DOCX downloaded. No document was sent automatically.");}
  catch(error){leaseNote(error.message);}
 });
+
+async function loadRentalInventory() {
+  const load = q("inventoryLoad");
+  const status = q("inventoryStatus");
+
+  if (load.disabled) return;
+
+  load.disabled = true;
+
+  status.textContent =
+    "Loading current rental inventory...";
+
+  try {
+    const data = await json(
+      "/api/staff/rental-inventory"
+    );
+
+    const cards = q("rentalInventoryCards");
+    cards.replaceChildren();
+
+    for (const row of data.offerings) {
+      const card = document.createElement("article");
+      card.className = "staff-task-card";
+
+      const heading = document.createElement("h3");
+      heading.textContent = row.label;
+
+      const description = document.createElement("p");
+      description.className = "muted";
+
+      description.textContent = row.sharedResidence
+        ? "Private bedroom in a shared residence"
+        : "Entire residence";
+
+      const form = document.createElement("form");
+      form.className = "staff-milestone-form";
+
+      function field(label, input) {
+        const wrapper = document.createElement("label");
+
+        wrapper.style.flexDirection = "column";
+        wrapper.textContent = label;
+
+        wrapper.append(input);
+        form.append(wrapper);
+
+        return input;
+      }
+
+      const rent = document.createElement("input");
+
+      rent.type = "number";
+      rent.min = "0.01";
+      rent.max = "1000000";
+      rent.step = "0.01";
+
+      rent.value = row.rentCents === null
+        ? ""
+        : String(row.rentCents / 100);
+
+      field("Monthly rent ($), blank if unknown", rent);
+
+      const moveIn = document.createElement("select");
+
+      for (const [value, label] of [
+        ["unknown", "Not confirmed"],
+        ["available", "Available now"],
+        ["future", "Available on a future date"],
+        ["reserved", "Reserved"],
+        ["occupied", "Occupied"],
+        ["unavailable", "Unavailable"]
+      ]) {
+        moveIn.add(new Option(label, value));
+      }
+
+      moveIn.value = row.moveInStatus;
+
+      field("Move-in status", moveIn);
+
+      const date = document.createElement("input");
+
+      date.type = "date";
+      date.value = row.availableFrom || "";
+
+      field("Earliest move-in date", date);
+
+      function toggle(label, value) {
+        const wrapper = document.createElement("label");
+        const input = document.createElement("input");
+
+        input.type = "checkbox";
+        input.checked = value === true;
+
+        wrapper.append(input, label);
+        form.append(wrapper);
+
+        return input;
+      }
+
+      const inquiries = toggle(
+        "Accept rental inquiries",
+        row.acceptingInquiries
+      );
+
+      const tours = toggle(
+        "Accept tour requests",
+        row.acceptingTourRequests
+      );
+
+      const applications = toggle(
+        "Accept applications",
+        row.acceptingApplications
+      );
+
+      const url = document.createElement("input");
+
+      url.type = "url";
+      url.maxLength = 500;
+      url.value = row.listingUrl || "";
+
+      field("Official Zillow listing URL", url);
+
+      const confirmed = toggle(
+        "I verified these public rental details",
+        false
+      );
+
+      confirmed.required = true;
+
+      function updateRequirements() {
+        date.required = moveIn.value === "future";
+        url.required = applications.checked;
+      }
+
+      moveIn.addEventListener(
+        "change", updateRequirements
+      );
+
+      applications.addEventListener(
+        "change", updateRequirements
+      );
+
+      updateRequirements();
+
+      const save = document.createElement("button");
+      save.type = "submit";
+      save.textContent = "Publish rental information";
+
+      form.append(save);
+
+      const info = document.createElement("p");
+      info.className = "muted";
+
+      info.textContent = row.updatedAt
+        ? "Last updated: " + stamp(row.updatedAt)
+        : "Initial defaults; not yet published";
+
+      let version = row.version;
+
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+
+        if (save.disabled || !form.reportValidity()) {
+          return;
+        }
+
+        if (!confirm(
+          "Publish these details for prospective tenants?"
+        )) return;
+
+        save.disabled = true;
+
+        status.textContent =
+          "Publishing " + row.label + "...";
+
+        try {
+          const result = await json(
+            "/api/staff/rental-inventory/" +
+              encodeURIComponent(row.offeringId),
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({
+                rentCents: rent.value === ""
+                  ? null
+                  : Math.round(Number(rent.value) * 100),
+                acceptingInquiries: inquiries.checked,
+                moveInStatus: moveIn.value,
+                availableFrom: date.value || null,
+                acceptingTourRequests: tours.checked,
+                acceptingApplications: applications.checked,
+                listingUrl: url.value.trim() || null,
+                confirmed: confirmed.checked,
+                expectedVersion: version
+              })
+            }
+          );
+
+          version = result.version;
+          confirmed.checked = false;
+
+          info.textContent =
+            "Last updated: " + stamp(result.updatedAt);
+
+          status.textContent =
+            row.label +
+            " published. No messages were sent.";
+
+        } catch (error) {
+          status.textContent =
+            error.message +
+            " Reload inventory if another edit was made.";
+        } finally {
+          save.disabled = false;
+        }
+      });
+
+      card.append(heading, description, info, form);
+      cards.append(card);
+    }
+
+    status.textContent =
+      "Current rental inventory loaded.";
+
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    load.disabled = false;
+  }
+}
+
+q("inventoryLoad").addEventListener(
+  "click", loadRentalInventory
+);
+
 q("refresh").addEventListener("click",reload);
 q("propertyFilter").addEventListener("change",reload);
 q("stageFilter").addEventListener("change",reload);

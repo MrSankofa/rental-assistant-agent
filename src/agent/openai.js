@@ -1,5 +1,9 @@
 
 const https = require("https");
+const {projectProperty} =
+  require("./liveRentalInventory");
+const {operationalInstructions} =
+  require("./operationalPolicies");
 const {
   getApprovedPropertyKnowledge
 }=require("./propertyKnowledgeTool");
@@ -100,13 +104,15 @@ function requestOpenAI(payload) {
   });
 }
 
-function executeTool(name, args) {
+function executeTool(name, args, currentInventory = null) {
   if (!args || typeof args.propertyId !== "string") {
     return { error: "Invalid propertyId" };
   }
 
   if (name === "getPropertyInformation") {
-    return getPropertyInformation(args.propertyId);
+    return currentInventory
+      ? projectProperty(args.propertyId,currentInventory)
+      : getPropertyInformation(args.propertyId);
   }
 
   if (name === "getApprovedPropertyKnowledge") {
@@ -121,6 +127,14 @@ function executeTool(name, args) {
       !/^\d{4}-\d{2}-\d{2}$/.test(args.targetDate)
     ) {
       return { error: "Invalid targetDate" };
+    }
+
+    if(currentInventory){
+      return {
+        found:false,
+        availableSlots:[],
+        message:"Use authorized scheduling or staff tour requests; live slots are not verified here."
+      };
     }
 
     return getShowingAvailability(args.propertyId, args.targetDate);
@@ -142,8 +156,8 @@ function extractAnswer(response) {
     .join("\n");
 }
 
-function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAvailable = false, verifiedProspect = null } = {}) {
-  return `
+function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAvailable = false, verifiedProspect = null, currentInventory = null } = {}) {
+  let instructions = `
     You are a professional rental property assistant.
     Today's date is ${new Date().toISOString().slice(0, 10)}.
 
@@ -317,6 +331,75 @@ function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAva
 
     Be polite, helpful, and concise.
   `;
+
+  if(currentInventory){
+    // Remove only legacy rules that conflict with the
+    // operational inventory policy. Preserve privacy,
+    // property grounding and staff authorization.
+    const obsolete = [
+      ["- If rent is null, say no rent",
+       "do not quote an old rent."],
+
+      ["- When available is false, clearly say",
+       "or suggest either is currently open."],
+
+      ["- When verified property information includes anticipatedAvailableFrom",
+       "current availability must be confirmed."],
+
+      ["- Only offer application or showing links",
+       "URL is present."],
+
+      ["- Never offer tour appointments for properties with available=false",
+       "available=false."],
+
+      ["- If property information contains a showingUrl and available=true",
+       "authoritative way to schedule a tour."],
+
+      ["- Answer only the question that was actually asked",
+       "that was actually asked."],
+
+      ["- You may offer one brief next step when useful",
+       "when useful."]
+    ];
+
+    for (const [first, last] of obsolete) {
+      const start = instructions.indexOf(first);
+      const end = instructions.indexOf(last, start);
+
+      if (start < 0 || end < start) {
+        throw Error("Missing legacy rule: " + first);
+      }
+
+      instructions =
+        instructions.slice(0, start) +
+        instructions.slice(end + last.length);
+    }
+
+    const applicationStart =
+      instructions.indexOf("    APPLICATIONS:");
+
+    const applicationEnd =
+      instructions.indexOf(
+        "    RESPONSE STYLE:",
+        applicationStart
+      );
+
+    if (applicationStart < 0 ||
+        applicationEnd <= applicationStart) {
+      throw Error("Legacy application section not found");
+    }
+
+    instructions =
+      instructions.slice(0, applicationStart) +
+      instructions.slice(applicationEnd);
+
+    instructions+=operationalInstructions({
+      inventory:currentInventory,
+      followUpFormAvailable
+    });
+  }
+
+  return instructions;
 }
 
 function explicitTourProperty(question) {
@@ -340,8 +423,13 @@ function explicitTourProperty(question) {
   return dearborn ? "ziegler" : "virginia";
 }
 
-async function askAI(question, previousResponseId = null, { followUpFormAvailable = false, guidedShowingFormAvailable = false, verifiedProspect = null, priorTurns = [] } = {}) {
-  const instructions = buildInstructions({ followUpFormAvailable, guidedShowingFormAvailable, verifiedProspect });
+async function askAI(question, previousResponseId = null, { followUpFormAvailable = false, guidedShowingFormAvailable = false, verifiedProspect = null, priorTurns = [], currentInventory = null } = {}) {
+  const instructions = buildInstructions({
+    followUpFormAvailable,
+    guidedShowingFormAvailable,
+    verifiedProspect,
+    currentInventory
+  });
 
   const initialPayload = {
     model: "gpt-4.1-mini",
@@ -392,7 +480,7 @@ async function askAI(question, previousResponseId = null, { followUpFormAvailabl
 
       try {
         const args = JSON.parse(call.arguments || "{}");
-        result = executeTool(call.name, args);
+        result = executeTool(call.name, args, currentInventory);
         if (
           (call.name === "getPropertyInformation" ||
            call.name === "getShowingAvailability" ||

@@ -11,6 +11,10 @@ const {
 } = require("./src/http/ownerProspectRoutes");
 const { handleCalendlyWebhook } = require("./src/http/calendlyWebhookRoute");
 const { askAI } = require("./src/agent/openai");
+const inventoryRoutes =
+  require("./src/http/rentalInventoryRoutes");
+const liveInventory =
+  require("./src/agent/liveRentalInventory");
 const { handleProspectSession, parseSessionCookie, authorizedOrigin } = require("./src/http/prospectSessionRoutes");
 const { getProspectContext } = require("./src/crm/prospectIdentity");
 const { loadConversation, appendConversation } = require("./src/crm/prospectConversation");
@@ -123,6 +127,33 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && (pathname === "/healthz" || pathname === "/health")) {
     sendJson(res, 200, {
       status: "ok"
+    });
+
+    return;
+  }
+
+  // Dedicated public social sharing image.
+  if (req.method === "GET" &&
+      pathname === "/assets/brand/og-rental-assistant.jpg") {
+    const imagePath = path.join(
+      __dirname,"public","assets","brand",
+      "og-rental-assistant.jpg"
+    );
+
+    fs.readFile(imagePath,(error,image)=>{
+      if(error){
+        sendJson(res,404,{error:"Image not found"});
+        return;
+      }
+
+      res.writeHead(200,{
+        "Content-Type":"image/jpeg",
+        "Content-Length":image.length,
+        "Cache-Control":"public, max-age=3600",
+        "X-Content-Type-Options":"nosniff"
+      });
+
+      res.end(image);
     });
 
     return;
@@ -254,6 +285,25 @@ const server = http.createServer(async (req, res) => {
       sendJson(res,404,{error:"Not found"});
       return;
     }
+    if (pathname === "/api/staff/rental-inventory" ||
+        pathname.startsWith("/api/staff/rental-inventory/")) {
+      if (await inventoryRoutes.handleRentalInventoryRoute({
+        req,res,pathname,crm,env:process.env,
+        verifyActor:async assertion=>{
+          const staff=await verifyIapIdentity(assertion,{
+            allowedEmails:process.env.CRM_STAFF_ALLOWED_EMAILS,
+            audience:liveStaffMode
+              ? "/projects/951837038410/locations/us-east5/services/rental-assistant-staff-live"
+              : "/projects/951837038410/locations/us-east5/services/rental-assistant-staff-staging"
+          });
+
+          return staff.actor;
+        }
+      })) return;
+
+      sendJson(res,404,{error:"Not found"});
+      return;
+    }
     if (pathname.startsWith("/api/staff/leases/")) {
       if (await handleLeaseOwnerRoute({req,res,pathname,
         workflow:leaseWorkflow,enabled:leaseWorkflowEnabled})) return;
@@ -269,6 +319,9 @@ const server = http.createServer(async (req, res) => {
           {deliveryMode:deliveryMode(process.env),workspace:liveStaffMode?"live":"staging",actionsEnabled:liveStaffMode&&actionsEnabled(process.env)});
         dashboard.ownerProspectsEnabled =
           ownerProspectsEnabled(process.env);
+
+        dashboard.rentalInventoryEnabled =
+          inventoryRoutes.enabled(process.env,crm);
         dashboard.leaseOwnerWorkflowEnabled = leaseWorkflowEnabled;
         dashboard.phase24Enabled = liveStaffMode && phase24Enabled(process.env);
         if (dashboard.phase24Enabled) {
@@ -668,13 +721,19 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
+      const currentInventory =
+        liveInventory.enabled(process.env,crm)
+          ? await liveInventory.readAgentInventory(crm)
+          : null;
+
       const result = await askAI(
         data.message.trim(),
         verifiedProspect ? null : previousResponseId,
         { followUpFormAvailable: publicIntakeStatus.publicIntakeEnabled,
           guidedShowingFormAvailable: publicIntakeStatus.stagingTestMode,
           verifiedProspect,
-          priorTurns:history?.turns || [] }
+          priorTurns:history?.turns || [],
+          currentInventory }
       );
 
       if (verifiedProspect) {
