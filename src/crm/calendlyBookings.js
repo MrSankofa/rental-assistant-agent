@@ -2,6 +2,8 @@
 
 const crypto = require("crypto");
 const { StoreConflict } = require("./storage");
+const { isApprovedProperty } =
+  require("./calendlyEventRegistry");
 
 const fail = (status, message) =>
   Object.assign(new Error(message), { status });
@@ -19,7 +21,7 @@ function validate(event) {
   }
 
   if (event.type === "created") {
-    if (event.propertyId !== "ziegler" ||
+    if (!isApprovedProperty(event.propertyId) ||
         typeof event.engagementId !== "string" ||
         typeof event.email !== "string" ||
         typeof event.startsAt !== "string" ||
@@ -39,12 +41,17 @@ async function matchedEngagement(crm, event) {
   const engagement = row.value;
   if (engagement.domain !== "rental" ||
       engagement.targetId !== event.propertyId ||
-      engagement.scope && engagement.scope !== crm.scope ||
+      engagement.archivedAt ||
+      (engagement.scope && engagement.scope !== crm.scope) ||
       engagement.stage !== "TOUR_OFFERED") return null;
 
   const contactRow = await crm.store.get("contacts", engagement.contactId);
   if (!contactRow ||
-      contactRow.value.email?.toLowerCase() !== event.email.trim().toLowerCase()) {
+      contactRow.value.archivedAt ||
+      (contactRow.value.scope &&
+       contactRow.value.scope !== crm.scope) ||
+      contactRow.value.email?.trim().toLowerCase() !==
+        event.email.trim().toLowerCase()) {
     return null;
   }
 

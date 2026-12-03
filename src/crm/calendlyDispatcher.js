@@ -3,8 +3,10 @@
 const crypto = require("crypto");
 const { authenticateCalendlyWebhook } =
   require("../http/calendlyAdapter");
-const { verifyCalendlyOwnership } =
-  require("./calendlyOwnership");
+const {
+  verifyCalendlyOwnership,
+  verifyApprovedCalendlyOwnership
+} = require("./calendlyOwnership");
 const { inspectCalendlyWebhook } =
   require("./calendlyIntegration");
 const { processBooking, bookingId } =
@@ -52,11 +54,24 @@ async function dispatchCalendlyWebhook({
   writesEnabled = false,
   allowedEmailHash = "",
   matchedWritesEnabled = false,
+  useApprovedRegistry = false,
   now = Date.now()
 }) {
   if (!crm?.store ||
       typeof fetchProviderResources !== "function") {
     throw fail("Trusted dispatcher dependencies unavailable");
+  }
+
+  function verifyOwnership(scheduledEvent) {
+    return useApprovedRegistry
+      ? verifyApprovedCalendlyOwnership({
+          scheduledEvent
+        })
+      : verifyCalendlyOwnership({
+          scheduledEvent,
+          expectedEventTypeUri,
+          expectedHostUri
+        });
   }
 
   // Authenticate before performing any provider or CRM lookup.
@@ -87,11 +102,7 @@ async function dispatchCalendlyWebhook({
       const event = provider?.scheduledEvent;
       const invitee = provider?.invitee;
 
-      const ownership = verifyCalendlyOwnership({
-        scheduledEvent: event,
-        expectedEventTypeUri,
-        expectedHostUri
-      });
+      const ownership = verifyOwnership(event);
 
       const engagement = previous.value.engagementId
         ? await crm.store.get(
@@ -113,10 +124,17 @@ async function dispatchCalendlyWebhook({
             contact?.value.email?.trim().toLowerCase() ||
           previous.value.provider !== "calendly" ||
           previous.value.providerInviteeId !== normalized.inviteeId ||
-          previous.value.propertyId !== "ziegler" ||
+          previous.value.propertyId !== ownership.propertyId ||
           !engagement ||
+          !contact ||
+          contact.value.archivedAt ||
+          engagement.value.archivedAt ||
+          (contact.value.scope &&
+           contact.value.scope !== crm.scope) ||
+          (engagement.value.scope &&
+           engagement.value.scope !== crm.scope) ||
           engagement.value.domain !== "rental" ||
-          engagement.value.targetId !== "ziegler" ||
+          engagement.value.targetId !== ownership.propertyId ||
           !["scheduled", "cancelled"].includes(previous.value.status)) {
         return review("existing-booking-ownership-mismatch");
       }
@@ -151,6 +169,7 @@ async function dispatchCalendlyWebhook({
       signingKey,
       expectedEventTypeUri,
       expectedHostUri,
+      useApprovedRegistry,
       fetchProviderResources,
       loadCrmCandidates,
       now
@@ -208,11 +227,7 @@ async function dispatchCalendlyWebhook({
     return review("provider-reference-mismatch");
   }
 
-  const ownership = verifyCalendlyOwnership({
-    scheduledEvent: event,
-    expectedEventTypeUri,
-    expectedHostUri
-  });
+  const ownership = verifyOwnership(event);
 
   if (!ownership.verified) {
     return review(ownership.reason);
@@ -231,7 +246,7 @@ async function dispatchCalendlyWebhook({
   if (!existing ||
       existing.value.provider !== "calendly" ||
       existing.value.providerInviteeId !== normalized.inviteeId ||
-      existing.value.propertyId !== "ziegler" ||
+      existing.value.propertyId !== ownership.propertyId ||
       !existing.value.engagementId ||
       !["scheduled", "cancelled"].includes(existing.value.status)) {
     return review("booking-ownership-unavailable");
@@ -252,9 +267,15 @@ async function dispatchCalendlyWebhook({
     : "";
 
   if (!engagement ||
+      engagement.value.archivedAt ||
+      (engagement.value.scope &&
+       engagement.value.scope !== crm.scope) ||
       engagement.value.domain !== "rental" ||
-      engagement.value.targetId !== "ziegler" ||
+      engagement.value.targetId !== ownership.propertyId ||
       !contact ||
+      contact.value.archivedAt ||
+      (contact.value.scope &&
+       contact.value.scope !== crm.scope) ||
       !email ||
       contact.value.email?.trim().toLowerCase() !== email) {
     return review("crm-ownership-mismatch");

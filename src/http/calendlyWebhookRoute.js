@@ -108,6 +108,13 @@ async function handleCalendlyWebhook({ req, crm, env = process.env }) {
        (!isProduction &&
         /^[a-f0-9]{64}$/.test(allowedEmailHash)));
 
+    // Multi-property processing is explicitly opt-in.
+    // The existing environment, signature, provider
+    // ownership and write authorization gates remain.
+    const useApprovedRegistry =
+      env.PHASE26_MULTI_PROPERTY_CALENDLY_ENABLED === "true" &&
+      Boolean(DEPLOYMENTS[env.K_SERVICE]);
+
     const result = await dispatchCalendlyWebhook({
       crm,
       rawBody,
@@ -115,6 +122,7 @@ async function handleCalendlyWebhook({ req, crm, env = process.env }) {
       signingKey: env.CALENDLY_WEBHOOK_SIGNING_KEY,
       expectedEventTypeUri: EVENT_TYPE,
       expectedHostUri: HOST,
+      useApprovedRegistry,
       fetchProviderResources: api.fetchProviderResources,
       loadCrmCandidates: makeCalendlyCandidateLookup(crm),
 
