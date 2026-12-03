@@ -191,6 +191,44 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
 .communication-secondary {
   background:#4b5563;
 }
+
+/* Phase 26O: compact rental inventory controls. */
+#rentalInventoryCards .staff-task-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+#rentalInventoryCards .staff-milestone-form {
+  max-width: none;
+  min-width: 0;
+}
+
+#rentalInventoryCards label {
+  max-width: 100%;
+}
+
+#rentalInventoryCards input:not([type="checkbox"]),
+#rentalInventoryCards select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+#rentalInventoryCards button {
+  flex: none;
+  align-self: flex-start;
+  width: auto;
+  min-height: 42px;
+  height: auto;
+  padding: 10px 16px;
+}
+
+#rentalInventoryCards .inventory-save-status {
+  font-size: .9rem;
+  line-height: 1.5;
+  min-height: 1.5em;
+}
 </style></head>
 <body><main>
 <header><h1>Rental Assistant | Staff CRM</h1>
@@ -2080,7 +2118,12 @@ async function loadRentalInventory() {
       save.type = "submit";
       save.textContent = "Publish rental information";
 
-      form.append(save);
+      const saveStatus = document.createElement("p");
+      saveStatus.className = "inventory-save-status";
+      saveStatus.setAttribute("role","status");
+      saveStatus.setAttribute("aria-live","polite");
+
+      form.append(save,saveStatus);
 
       const info = document.createElement("p");
       info.className = "muted";
@@ -2106,6 +2149,8 @@ async function loadRentalInventory() {
 
         status.textContent =
           "Publishing " + row.label + "...";
+        saveStatus.textContent = "Publishing rental details...";
+        saveStatus.style.color = "";
 
         try {
           const result = await json(
@@ -2135,6 +2180,10 @@ async function loadRentalInventory() {
           version = result.version;
           confirmed.checked = false;
 
+          saveStatus.textContent =
+            "Saved successfully. Rental information updated.";
+          saveStatus.style.color = "#166534";
+
           info.textContent =
             "Last updated: " + stamp(result.updatedAt);
 
@@ -2146,6 +2195,9 @@ async function loadRentalInventory() {
           status.textContent =
             error.message +
             " Reload inventory if another edit was made.";
+          saveStatus.textContent =
+            error.message + " Reload before retrying if necessary.";
+          saveStatus.style.color = "#991b1b";
         } finally {
           save.disabled = false;
         }

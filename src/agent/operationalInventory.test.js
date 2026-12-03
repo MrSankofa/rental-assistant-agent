@@ -237,3 +237,44 @@ test("public inventory excludes staff metadata",async()=>{
     expect(row).not.toHaveProperty("version");
   }
 });
+
+test("multi-intent instructions explicitly address payment and application requests",
+  async()=>{
+    const {crm}=await fixture();
+
+    const instructions=buildInstructions({
+      currentInventory:await readAgentInventory(crm),
+      followUpFormAvailable:true
+    });
+
+    for(const requirement of [
+      "explicitly acknowledge their payment readiness",
+      "include the exact approved listing URL",
+      "provide the",
+      "authorized follow-up instructions in the same response",
+      "Acknowledge an intended move-in date",
+      "Do not require the visitor to ask again"
+    ]){
+      expect(instructions).toContain(requirement);
+    }
+  }
+);
+
+test("operational instructions prohibit guaranteed callbacks",
+  async()=>{
+    const {crm}=await fixture();
+
+    const instructions=buildInstructions({
+      currentInventory:await readAgentInventory(crm),
+      followUpFormAvailable:true
+    });
+
+    expect(instructions).toContain(
+      "guarantee that a callback will occur"
+    );
+
+    expect(instructions).toContain(
+      "Do not promise automated reminders or notifications"
+    );
+  }
+);
