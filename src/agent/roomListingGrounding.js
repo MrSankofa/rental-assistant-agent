@@ -1,5 +1,9 @@
 "use strict";
 
+const {
+  classifyRentalIntent
+}=require("./schedulingIntent");
+
 const ROOM_IDS=Object.freeze({
   "2a":"virginia-2a",
   "2b":"virginia-2b"
@@ -68,6 +72,17 @@ function renderGroundedListings({
   inventory
 }){
   if(!Array.isArray(inventory))return answer;
+
+  const intent=classifyRentalIntent(question);
+
+  // A tour-only request must not acquire an application
+  // handoff merely because the model mentioned Zillow.
+  if(intent.tour && !intent.application){
+    return answer.replace(
+      /\bhttps?:\/\/[^\s<>"')\]]+/gi,
+      url=>/zillow/i.test(url)?"":url
+    ).trim();
+  }
 
   const explicitRooms=roomIds(question);
   const answerRooms=roomIds(answer);

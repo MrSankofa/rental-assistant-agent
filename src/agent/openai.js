@@ -2,6 +2,8 @@
 const https = require("https");
 const {renderGroundedListings} =
   require("./roomListingGrounding");
+const {groundTourAnswer} =
+  require("./schedulingIntent");
 const {projectProperty} =
   require("./liveRentalInventory");
 const {operationalInstructions} =
@@ -357,6 +359,11 @@ function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAva
       ["- If property information contains a showingUrl and available=true",
        "authoritative way to schedule a tour."],
 
+      ["- When the user asks to schedule or see the property,",
+       guidedShowingFormAvailable
+         ? "do not output the showingUrl in the chat."
+         : "provide the showingUrl."],
+
       ["- Answer only the question that was actually asked",
        "that was actually asked."],
 
@@ -473,8 +480,13 @@ async function askAI(question, previousResponseId = null, { followUpFormAvailabl
       return {
         answer: renderGroundedListings({
           question,
-          answer: extractAnswer(response) ||
-            "No response generated.",
+          answer: groundTourAnswer({
+            question,
+            answer: extractAnswer(response) ||
+              "No response generated.",
+            inventory:currentInventory,
+            followUpFormAvailable
+          }),
           inventory: currentInventory
         }),
         responseId: response.id,

@@ -83,6 +83,16 @@ APPLICATIONS:
 
 TOURS:
 - Tour requests are independent of move-in status.
+- Calendly is the authorized online tour scheduling channel.
+- Zillow is the rental application channel, not the tour scheduling channel.
+- Never direct a tour-only request to Zillow or an application listing.
+- Never suggest using Apply now to arrange a tour.
+- For a tour-only question, do not introduce application listings.
+- When the visitor requests both a tour and an application,
+  explain the two independent workflows in the same response.
+- Respect acceptingTourRequests and acceptingInquiries for the selected offering.
+- When a selected offering has closed tours, do not borrow
+  another room's tour eligibility.
 - For Detroit, acceptingTourRequests permits tour inquiries,
   not confirmed calendar availability.
 - The Schedule a tour form supplies the approved property-specific
