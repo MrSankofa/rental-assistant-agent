@@ -1,5 +1,8 @@
 "use strict";
 
+const {allowedPublicOrigin} =
+  require("../http/publicOrigins");
+
 const {stagingIntakeEnabled, validateFictionalIntake} = require("./stagingIntake");
 const {realIntakeEnabled, validateRealRentalIntake} = require("./realIntake");
 const {turnstileConfigured,verifyRealInquiry} = require("../http/turnstile");
@@ -95,11 +98,18 @@ function requireIntakeRequest(headers, origin) {
 async function acceptPublicInquiry({env, crm, headers, body, lookupProperty, verify=verifyRealInquiry}) {
   const status=intakeStatus(env,Boolean(crm));
   if (!status.publicIntakeEnabled) throw httpError(503,"Public intake not enabled");
-  requireIntakeRequest(headers,env.PUBLIC_ORIGIN);
+  if (!allowedPublicOrigin(headers?.origin,env)) {
+    throw httpError(403,"Inquiry submission not permitted");
+  }
+  requireIntakeRequest(headers,headers.origin);
   const validated=status.stagingTestMode
     ? validateFictionalIntake(body)
     : validateRealRentalIntake(body,lookupProperty);
-  if (status.realIntakeEnabled) await verify({env,token:body.turnstileToken});
+  if (status.realIntakeEnabled) await verify({
+    env,
+    token:body.turnstileToken,
+    requestOrigin:headers.origin
+  });
   const receipt=await crm.intake(validated,{origin:"public",actor:"prospect"});
   if(!status.stagingTestMode) {
     if(status.realIntakeEnabled) {

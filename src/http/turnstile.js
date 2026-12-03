@@ -1,5 +1,8 @@
 "use strict";
 
+const {allowedPublicOrigin} =
+  require("./publicOrigins");
+
 // Real-lead inquiries require Cloudflare Turnstile Siteverify before Firestore writes.
 // Fictional staging and staff paths do not call this module.
 const VERIFY_URL="https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -14,13 +17,21 @@ function turnstileConfigured(env) {
     typeof env.PUBLIC_ORIGIN==="string";
 }
 
-async function verifyRealInquiry({env,token,fetchFn=globalThis.fetch}) {
+async function verifyRealInquiry({
+  env,
+  token,
+  requestOrigin=env.PUBLIC_ORIGIN,
+  fetchFn=globalThis.fetch
+}) {
   if (!turnstileConfigured(env) ||
       typeof token!=="string" || token.length<1 || token.length>2048 ||
       typeof fetchFn!=="function") throw blocked();
   let hostname;
   try {
-    const origin=new URL(env.PUBLIC_ORIGIN);
+    if (!allowedPublicOrigin(requestOrigin,env)) {
+      throw blocked();
+    }
+    const origin=new URL(requestOrigin);
     if(origin.protocol!=="https:") throw blocked();
     hostname=origin.hostname;
   } catch (_) { throw blocked(); }

@@ -3,27 +3,57 @@ const { exchangeReturnLink, getProspectContext, revokeSession } =
   require("../crm/prospectIdentity");
 const { loadConversation } = require("../crm/prospectConversation");
 
+const {
+  brandedEnabled,
+  allowedPublicOrigin,
+  firebaseOrigin
+}=require("./publicOrigins");
+
 const COOKIE = "__Host-rental_prospect";
+const FIREBASE_COOKIE = "__session";
+
+function cookieNames(env={}){
+  return brandedEnabled(env)
+    ?[COOKIE,FIREBASE_COOKIE]
+    :[COOKIE];
+}
+
+function hasSessionCookie(header,env={}){
+  if(typeof header!=="string")return false;
+  return header.split(";").some(part=>
+    cookieNames(env).some(name=>
+      part.trim().startsWith(name+"=")
+    )
+  );
+}
 const MAX_BODY = 2048;
 
-function parseSessionCookie(header) {
+function parseSessionCookie(header,env={}) {
   if (typeof header !== "string" || header.length > 8192) return null;
   const matches = header.split(";").map(x => x.trim())
-    .filter(x => x.startsWith(COOKIE + "="));
+    .filter(x => cookieNames(env).some(
+      name=>x.startsWith(name+"=")
+    ));
   if (matches.length !== 1) return null;
-  const value = matches[0].slice(COOKIE.length + 1);
+  const value = matches[0].slice(
+    matches[0].indexOf("=")+1
+  );
   return /^[A-Za-z0-9_-]{40,100}$/.test(value) ? value : null;
 }
-function cookie(value, maxAge) {
-  return COOKIE + "=" + value +
+function cookie(value, maxAge, name=COOKIE) {
+  return name + "=" + value +
     "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=" + maxAge;
 }
-function authorizedOrigin(headers, configuredOrigin) {
+function authorizedOrigin(
+  headers,
+  configuredOrigin,
+  env={PUBLIC_ORIGIN:configuredOrigin}
+) {
   // Browser session creation and revocation require same-origin requests.
   // Never trust X-Forwarded-* headers to select a permitted origin.
   return typeof configuredOrigin === "string" &&
     /^https:\/\/[^/]+$/.test(configuredOrigin) &&
-    headers.origin === configuredOrigin &&
+    allowedPublicOrigin(headers.origin,env) &&
     (!headers["sec-fetch-site"] ||
       ["same-origin", "none"].includes(headers["sec-fetch-site"])) &&
     /^application\/json(?:\s*;\s*charset=utf-8)?\s*$/i.test(
@@ -57,10 +87,19 @@ async function handleProspectSession({req, res, crm, env, pathname}) {
       !["/api/prospect/session", "/api/prospect/context", "/api/prospect/conversation"].includes(pathname))
     return false;
 
+  const responseCookie=firebaseOrigin(
+    req.headers.origin,env
+  )?FIREBASE_COOKIE:COOKIE;
+
+  // GET requests may not contain Origin. Use both
+  // cookie names only in the enabled public service.
+  // Ambiguous cookie combinations are rejected.
+
+
   // Session tokens are not readable by JS, and will never be placed in a
   // response body. Only the verified server-scoped context is returned.
   if (["/api/prospect/context", "/api/prospect/conversation"].includes(pathname) && req.method === "GET") {
-    const session = parseSessionCookie(req.headers.cookie);
+    const session = parseSessionCookie(req.headers.cookie,env);
     if (!session) { reply(res, 401, { error: "Session required" }); return true; }
     try {
       const context = await getProspectContext(crm.store, session);
@@ -71,12 +110,14 @@ async function handleProspectSession({req, res, crm, env, pathname}) {
       } else reply(res, 200, safeContext);
     } catch {
       reply(res, 401, { error: "Session unavailable" },
-        { "Set-Cookie": cookie("", 0) });
+        { "Set-Cookie": brandedEnabled(env)
+          ?cookieNames(env).map(name=>cookie("",0,name))
+          :cookie("",0) });
     }
     return true;
   }
   if (pathname === "/api/prospect/session" && req.method === "POST") {
-    if (!authorizedOrigin(req.headers, env.PUBLIC_ORIGIN)) {
+    if (!authorizedOrigin(req.headers, env.PUBLIC_ORIGIN,env)) {
       reply(res, 403, { error: "Request not permitted" }); return true;
     }
     try {
@@ -86,7 +127,7 @@ async function handleProspectSession({req, res, crm, env, pathname}) {
       }
       const session = await exchangeReturnLink(crm.store, body.token);
       reply(res, 200, { authenticated: true, expiresAt: session.expiresAt },
-        { "Set-Cookie": cookie(session.sessionToken, 12 * 3600) });
+        { "Set-Cookie": cookie(session.sessionToken, 12 * 3600,responseCookie) });
     } catch (error) {
       reply(res, error.status === 413 ? 413 : 401,
         { error: "Invalid or expired link" });
@@ -94,20 +135,28 @@ async function handleProspectSession({req, res, crm, env, pathname}) {
     return true;
   }
   if (pathname === "/api/prospect/session" && req.method === "DELETE") {
-    if (!authorizedOrigin(req.headers, env.PUBLIC_ORIGIN)) {
+    if (!authorizedOrigin(req.headers, env.PUBLIC_ORIGIN,env)) {
       reply(res, 403, { error: "Request not permitted" }); return true;
     }
-    const session = parseSessionCookie(req.headers.cookie);
+    const session = parseSessionCookie(req.headers.cookie,env);
     if (session) {
       try { await revokeSession(crm.store, session); }
       catch { reply(res, 503, {error:"Session unavailable"}); return true; }
     }
     reply(res, 200, { authenticated: false },
-      { "Set-Cookie": cookie("", 0) });
+      { "Set-Cookie": brandedEnabled(env)
+          ?cookieNames(env).map(name=>cookie("",0,name))
+          :cookie("",0) });
     return true;
   }
   reply(res, 405, {error:"Method not allowed"}, {"Allow":
     pathname !== "/api/prospect/session" ? "GET" : "POST, DELETE"});
   return true;
 }
-module.exports = { handleProspectSession, parseSessionCookie, authorizedOrigin, cookie };
+module.exports = {
+  handleProspectSession,
+  parseSessionCookie,
+  hasSessionCookie,
+  authorizedOrigin,
+  cookie
+};
