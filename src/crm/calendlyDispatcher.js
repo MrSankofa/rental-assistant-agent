@@ -156,6 +156,56 @@ async function dispatchCalendlyWebhook({
         };
       }
 
+      // A previous worker may have persisted the booking
+      // before its CRM transition completed.
+      // Resume only after re-verifying provider ownership.
+      if (previous.value.crmSyncStatus === "pending") {
+        const email = invitee.email?.trim().toLowerCase();
+
+        if (!email || email !== normalized.email) {
+          return review("invitee-email-mismatch");
+        }
+
+        if (matchedWritesEnabled !== true &&
+            !allowedTestEmail(email, allowedEmailHash)) {
+          return review("prospect-not-allowlisted");
+        }
+
+        if (matchedWritesEnabled === true) {
+          const answers = invitee.questions_and_answers;
+          const purposes = Array.isArray(answers)
+            ? answers.filter(item =>
+                typeof item?.question === "string" &&
+                item.question.trim().toLowerCase() ===
+                  "appointment purpose"
+              )
+            : [];
+
+          if (purposes.length !== 1 ||
+              typeof purposes[0].answer !== "string" ||
+              purposes[0].answer.trim().toLowerCase() !==
+                "property tour") {
+            return review("appointment-purpose-not-tour");
+          }
+        }
+
+        const recovered = await processBooking(crm, {
+          type: "created",
+          inviteeId: normalized.inviteeId,
+          engagementId: previous.value.engagementId,
+          propertyId: ownership.propertyId,
+          email,
+          startsAt: event.start_time,
+          endsAt: event.end_time
+        });
+
+        return {
+          status: recovered.status,
+          type: "created",
+          crmUpdated: recovered.status === "scheduled"
+        };
+      }
+
       return {
         status: "duplicate",
         type: "created",

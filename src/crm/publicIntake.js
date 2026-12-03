@@ -13,6 +13,11 @@ const {
   detroitTourHandoff
 }=require("./detroitTourHandoff");
 
+const {
+  detroitReconciliationEnabled,
+  markDetroitTourOffered
+}=require("./detroitTourLifecycle");
+
 const crypto = require("crypto");
 const {resolvePublicContactId} =
   require("./publicIdentityCompatibility");
@@ -131,7 +136,24 @@ async function acceptPublicInquiry({env, crm, headers, body, lookupProperty, ver
             env,crm,validated
           });
 
-          if(nextSteps)return {...receipt,nextSteps};
+          if(nextSteps){
+            if(detroitReconciliationEnabled(env)){
+              try{
+                await markDetroitTourOffered({
+                  env,crm,validated
+                });
+              }catch(error){
+                // Preserve the durable inquiry and
+                // usable scheduling link. Failed
+                // lifecycle matching needs review.
+                console.error(
+                  "Detroit tour lifecycle requires review"
+                );
+              }
+            }
+
+            return {...receipt,nextSteps};
+          }
         }catch(error){
           console.error("Detroit scheduling handoff unavailable");
         }

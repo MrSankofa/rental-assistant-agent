@@ -387,3 +387,283 @@ describe("Phase 26O7 Detroit scheduling integration",()=>{
     expect(await crm.listEngagements()).toHaveLength(0);
   });
 });
+
+describe("Phase 26B Detroit intake to verified booking",()=>{
+
+  const crypto=require("crypto");
+
+  const {
+    updateOffering
+  }=require("./rentalInventory");
+
+  const {
+    dispatchCalendlyWebhook
+  }=require("./calendlyDispatcher");
+
+  const {
+    getPropertyEvent
+  }=require("./calendlyEventRegistry");
+
+  const {
+    makeCalendlyCandidateLookup
+  }=require("./calendlyCandidates");
+
+  const enabled={
+    ...live,
+    PHASE26_DYNAMIC_INVENTORY_ENABLED:"true",
+    PHASE26_DETROIT_SCHEDULING_ENABLED:"true",
+    PHASE26_DETROIT_RECONCILIATION_ENABLED:"true"
+  };
+
+  const signingKey=
+    "fictional-complete-detroit-signing-key";
+
+  const now=Date.parse("2026-12-03T22:00:00Z");
+
+  const eventUri=
+    "https://api.calendly.com/scheduled_events/"+
+    "fictional-full-journey";
+
+  const inviteeUri=
+    eventUri+"/invitees/fictional-full-invitee";
+
+  async function fixture(){
+    const crm=new CRM(
+      new MemoryStore(),
+      "rental-live"
+    );
+
+    await updateOffering(
+      crm,
+      "virginia-2b",
+      {
+        rentCents:70000,
+        acceptingInquiries:true,
+        moveInStatus:"future",
+        availableFrom:"2026-12-26",
+        acceptingTourRequests:true,
+        acceptingApplications:false,
+        listingUrl:null,
+        confirmed:true,
+        expectedVersion:null
+      },
+      {
+        actor:"staff:accounts.google.com:123456789"
+      }
+    );
+
+    const request={
+      env:enabled,
+      crm,
+      headers:headers(enabled.PUBLIC_ORIGIN),
+      body:{
+        ...lead,
+        targetId:"virginia",
+        interest:"Tour inquiry"
+      },
+      lookupProperty:()=>({
+        found:true,
+        property:{
+          available:false,
+          anticipatedAvailableFrom:"2026-12-26"
+        }
+      }),
+      verify:jest.fn(async()=>true)
+    };
+
+    const approved=getPropertyEvent("virginia");
+
+    const provider={
+      scheduledEvent:{
+        uri:eventUri,
+        event_type:approved.eventTypeUri,
+        event_memberships:[
+          {user:approved.hostUri}
+        ],
+        status:"active",
+        start_time:"2026-12-10T23:00:00Z",
+        end_time:"2026-12-10T23:30:00Z"
+      },
+      invitee:{
+        uri:inviteeUri,
+        event:eventUri,
+        email:lead.email,
+        status:"active",
+        questions_and_answers:[
+          {
+            question:"Appointment purpose",
+            answer:"Property tour"
+          }
+        ]
+      }
+    };
+
+    async function dispatch(type="created",overrides={}){
+      const rawBody=Buffer.from(JSON.stringify({
+        event:type==="created"
+          ?"invitee.created":"invitee.canceled",
+        payload:{
+          uri:inviteeUri,
+          event:eventUri,
+          email:provider.invitee.email
+        }
+      }));
+
+      const timestamp=String(
+        Math.floor(now/1000)
+      );
+
+      const digest=crypto
+        .createHmac("sha256",signingKey)
+        .update(timestamp+".")
+        .update(rawBody)
+        .digest("hex");
+
+      return dispatchCalendlyWebhook({
+        crm,
+        rawBody,
+        signatureHeader:
+          `t=${timestamp},v1=${digest}`,
+        signingKey,
+        expectedEventTypeUri:
+          getPropertyEvent("ziegler").eventTypeUri,
+        expectedHostUri:approved.hostUri,
+        useApprovedRegistry:true,
+        writesEnabled:true,
+        matchedWritesEnabled:true,
+        fetchProviderResources:async()=>provider,
+        loadCrmCandidates:
+          makeCalendlyCandidateLookup(crm),
+        now,
+        ...overrides
+      });
+    }
+
+    return {
+      crm,request,provider,dispatch
+    };
+  }
+
+  test("verified public intake proceeds through booking and cancellation",async()=>{
+    const f=await fixture();
+
+    const result=await acceptPublicInquiry(
+      f.request
+    );
+
+    expect(result.received).toBe(true);
+
+    expect(result.nextSteps).toMatchObject({
+      propertyId:"virginia",
+      showingUrl:
+        "https://calendly.com/altruistic-re/detroit-rental",
+      bookingRecorded:false
+    });
+
+    const [engagement]=
+      await f.crm.listEngagements();
+
+    expect(engagement.stage)
+      .toBe("TOUR_OFFERED");
+
+    expect(await f.dispatch()).toMatchObject({
+      status:"scheduled",
+      crmUpdated:true
+    });
+
+    expect(
+      (await f.crm.history(engagement.id)).stage
+    ).toBe("TOUR_SCHEDULED");
+
+    expect(
+      await f.crm.store.list("bookings",10)
+    ).toHaveLength(1);
+
+    expect(
+      (await f.dispatch()).status
+    ).toBe("duplicate");
+
+    f.provider.invitee.status="canceled";
+
+    expect(
+      (await f.dispatch("canceled")).status
+    ).toBe("cancelled");
+
+    expect(
+      (await f.crm.history(engagement.id)).stage
+    ).toBe("TOUR_CANCELLED");
+  });
+
+  test("existing intake without a verified offer cannot be booked automatically",async()=>{
+    const f=await fixture();
+
+    await acceptPublicInquiry({
+      ...f.request,
+      env:{
+        ...enabled,
+        PHASE26_DETROIT_RECONCILIATION_ENABLED:"false"
+      }
+    });
+
+    expect(
+      (await f.crm.listEngagements())[0].stage
+    ).toBe("CONTACT_CAPTURED");
+
+    expect(
+      (await f.dispatch()).status
+    ).toBe("requires-review");
+
+    expect(
+      await f.crm.store.list("bookings",10)
+    ).toHaveLength(0);
+  });
+
+  test("different booking email cannot match the existing prospect",async()=>{
+    const f=await fixture();
+
+    await acceptPublicInquiry(f.request);
+
+    f.provider.invitee.email=
+      "different-fictional@example.test";
+
+    expect(
+      (await f.dispatch()).status
+    ).toBe("requires-review");
+
+    expect(
+      (await f.crm.listEngagements())[0].stage
+    ).toBe("TOUR_OFFERED");
+
+    expect(
+      await f.crm.store.list("bookings",10)
+    ).toHaveLength(0);
+  });
+
+  test("verified Detroit event cannot advance a Dearborn engagement",async()=>{
+    const f=await fixture();
+
+    await acceptPublicInquiry({
+      ...f.request,
+      body:{
+        ...f.request.body,
+        targetId:"ziegler"
+      },
+      lookupProperty:()=>({
+        found:true,
+        property:{
+          available:true,
+          showingUrl:
+            "https://calendly.com/altruistic-re/dearborn-heights-rental"
+        }
+      })
+    });
+
+    expect(
+      (await f.dispatch()).status
+    ).toBe("requires-review");
+
+    expect(
+      await f.crm.store.list("bookings",10)
+    ).toHaveLength(0);
+  });
+});
