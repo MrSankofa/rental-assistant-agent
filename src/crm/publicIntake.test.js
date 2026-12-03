@@ -267,3 +267,123 @@ describe("Phase 25D Detroit production intake", () => {
     expect(await crm.listContacts()).toHaveLength(0);
   });
 });
+
+describe("Phase 26O7 Detroit scheduling integration",()=>{
+  const {
+    updateOffering
+  }=require("./rentalInventory");
+
+  const enabled={
+    ...live,
+    PHASE26_DETROIT_SCHEDULING_ENABLED:"true",
+    PHASE26_DYNAMIC_INVENTORY_ENABLED:"true"
+  };
+
+  const detroitLookup=()=>({
+    found:true,
+    property:{
+      available:false,
+      anticipatedAvailableFrom:"2026-12-26"
+    }
+  });
+
+  async function fixture(acceptingTourRequests=true){
+    const crm=new CRM(new MemoryStore(),"rental-live");
+
+    await updateOffering(
+      crm,
+      "virginia-2b",
+      {
+        rentCents:70000,
+        acceptingInquiries:true,
+        moveInStatus:"future",
+        availableFrom:"2026-12-26",
+        acceptingTourRequests,
+        acceptingApplications:false,
+        listingUrl:null,
+        confirmed:true,
+        expectedVersion:null
+      },
+      {
+        actor:"staff:accounts.google.com:123456789"
+      }
+    );
+
+    return crm;
+  }
+
+  function request(crm){
+    return {
+      env:enabled,
+      crm,
+      headers:headers(enabled.PUBLIC_ORIGIN),
+      body:{
+        ...lead,
+        targetId:"virginia",
+        interest:"Tour inquiry"
+      },
+      lookupProperty:detroitLookup,
+      verify:async()=>true
+    };
+  }
+
+  test("verified Detroit intake persists and returns the correct scheduling link",async()=>{
+    const crm=await fixture();
+
+    const result=await acceptPublicInquiry(
+      request(crm)
+    );
+
+    expect(result.received).toBe(true);
+
+    expect(result.nextSteps).toEqual({
+      propertyId:"virginia",
+      showingAvailable:true,
+      showingUrl:
+        "https://calendly.com/altruistic-re/detroit-rental",
+      bookingRecorded:false,
+      requiresStaffReconciliation:true
+    });
+
+    expect(await crm.listContacts()).toHaveLength(1);
+
+    const engagements=await crm.listEngagements();
+
+    expect(engagements).toHaveLength(1);
+
+    expect(engagements[0]).toMatchObject({
+      targetId:"virginia",
+      stage:"CONTACT_CAPTURED"
+    });
+  });
+
+  test("closed Detroit tours retain inquiry without exposing a scheduling link",async()=>{
+    const crm=await fixture(false);
+
+    const result=await acceptPublicInquiry(
+      request(crm)
+    );
+
+    expect(result.received).toBe(true);
+    expect(result.nextSteps).toBeUndefined();
+
+    expect(await crm.listEngagements()).toHaveLength(1);
+  });
+
+  test("failed human verification cannot obtain scheduling or create a prospect",async()=>{
+    const crm=await fixture();
+
+    await expect(acceptPublicInquiry({
+      ...request(crm),
+      verify:async()=>{
+        throw Object.assign(
+          Error("Human verification required"),
+          {status:403}
+        );
+      }
+    })).rejects.toHaveProperty("status",403);
+
+    expect(await crm.listContacts()).toHaveLength(0);
+    expect(await crm.listEngagements()).toHaveLength(0);
+  });
+});

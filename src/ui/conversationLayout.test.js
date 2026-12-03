@@ -170,7 +170,7 @@ describe("Phase 26O6 property-aware tour routing", () => {
 
   test("Calendly handoff must match the submitted property", () => {
     expect(html).toMatch(
-      /selectedTarget === "ziegler"\s*&&\s*steps.propertyId === selectedTarget/
+      /steps\.propertyId === selectedTarget\s*&&/
     );
 
     expect(html).toContain(
@@ -211,6 +211,44 @@ describe("Phase 26O6 property-aware tour routing", () => {
 
     expect(html).toMatch(
       /else if \(mentionsDearborn\) \{\s*currentPropertyId = "ziegler";/
+    );
+  });
+});
+
+describe("Phase 26O7 Detroit Calendly routing",()=>{
+  test("Detroit scheduling requires explicit activation",()=>{
+    expect(html).toContain(
+      "status.detroitSchedulingEnabled === true"
+    );
+  });
+
+  test("both properties use independently approved Calendly paths",()=>{
+    expect(html).toContain(
+      '"/altruistic-re/detroit-rental"'
+    );
+
+    expect(html).toContain(
+      '"/altruistic-re/dearborn-heights-rental"'
+    );
+
+    expect(html).toContain(
+      'verified.pathname.replace(/\\/$/,"") === expectedPath'
+    );
+  });
+
+  test("Detroit handoff is not represented as an existing booking",()=>{
+    expect(html).toContain(
+      "Continue to Detroit Calendly scheduling"
+    );
+
+    expect(html).toContain(
+      "steps.bookingRecorded === false"
+    );
+  });
+
+  test("only an actually displayed trusted link triggers scheduling acknowledgement",()=>{
+    expect(html).toContain(
+      'trustedShowingDisplayed && selectedTarget === "virginia"'
     );
   });
 });

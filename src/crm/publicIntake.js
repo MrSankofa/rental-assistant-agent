@@ -8,6 +8,10 @@ const {realIntakeEnabled, validateRealRentalIntake} = require("./realIntake");
 const {turnstileConfigured,verifyRealInquiry} = require("../http/turnstile");
 const {offerStagingShowing}=require("./stagingShowingHandoff");
 const {safeCalendlyLink}=require("./prospectJourney");
+const {
+  detroitSchedulingEnabled,
+  detroitTourHandoff
+}=require("./detroitTourHandoff");
 
 const crypto = require("crypto");
 const {resolvePublicContactId} =
@@ -79,7 +83,10 @@ function intakeStatus(env, crmConfigured) {
     stagingTestMode: staging,
     realIntakeEnabled: real,
     privacyUrl: real ? env.CRM_PRIVACY_URL : null,
-    turnstileSiteKey: real ? env.CRM_TURNSTILE_SITE_KEY : null
+    turnstileSiteKey: real ? env.CRM_TURNSTILE_SITE_KEY : null,
+    ...(real && detroitSchedulingEnabled(env)
+      ? {detroitSchedulingEnabled:true}
+      : {})
   };
 }
 
@@ -113,6 +120,25 @@ async function acceptPublicInquiry({env, crm, headers, body, lookupProperty, ver
   const receipt=await crm.intake(validated,{origin:"public",actor:"prospect"});
   if(!status.stagingTestMode) {
     if(status.realIntakeEnabled) {
+      if(validated.targetId==="virginia" &&
+         detroitSchedulingEnabled(env)){
+        // Intake has already been durably recorded.
+        // Calendly confirms the appointment; staff
+        // reconciles Detroit bookings until webhook
+        // automation is enabled.
+        try{
+          const nextSteps=await detroitTourHandoff({
+            env,crm,validated
+          });
+
+          if(nextSteps)return {...receipt,nextSteps};
+        }catch(error){
+          console.error("Detroit scheduling handoff unavailable");
+        }
+
+        return receipt;
+      }
+
       const tourOffered = await offerRealTour(crm,validated);
 
       if(tourOffered) {

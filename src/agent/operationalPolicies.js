@@ -83,13 +83,17 @@ APPLICATIONS:
 
 TOURS:
 - Tour requests are independent of move-in status.
-- For Detroit, acceptingTourRequests means staff-assisted
-  tour requests, not confirmed calendar availability.
+- For Detroit, acceptingTourRequests permits tour inquiries,
+  not confirmed calendar availability.
+- The Schedule a tour form supplies the approved property-specific
+  Calendly link when online scheduling is enabled.
+- Never invent or construct a Calendly link.
+- Never promise automatic Detroit booking reconciliation.
 - Never provide the Dearborn Heights link for Detroit.
 - Do not invent appointment times.
 - Do not claim a tour is booked.
 ${followUpFormAvailable
-  ?'- For Detroit tour requests, direct the visitor to "Speak with a human" and select Detroit. Explain that submission records a request for staff review.'
+  ?'- For Detroit tour requests, direct the visitor to "Schedule a tour" and select Detroit. Explain that the form provides online scheduling when enabled, otherwise records a request for staff review.'
   :'- If staff follow-up is unavailable, explain this limitation without promising a booking.'}
 
 PAYMENTS:

@@ -223,9 +223,9 @@
           <span class="chat-avatar assistant" aria-hidden="true"><img src="/assets/brand/logo-mark-64.png" alt=""></span>
           <section id="showingNextStep" hidden class="message assistant next-step" aria-labelledby="showingNextHeading">
           <h2 id="showingNextHeading">Next step: schedule your showing</h2>
-          <p>Your inquiry has been recorded. If you provided an email address, use the same email when choosing a showing time so the booking can be matched automatically. Phone-only inquiries may require staff review. Opening the link alone does not book a showing.</p>
+          <p>Your inquiry has been recorded. If you provided an email address, use the same email when choosing a showing time so your booking can be matched to your inquiry. Phone-only inquiries may require staff review. Opening the link alone does not book a showing.</p>
           <a id="showingNextLink" target="_blank" rel="noopener noreferrer">Continue to Calendly scheduling</a>
-          <p>A showing is confirmed only after Calendly verifies the booking and the CRM matches it. Until then, staff may need to review the reservation.</p>
+          <p>Calendly confirms your showing after you select and book an available time. Staff may need to reconcile your appointment with your rental inquiry.</p>
           </section>
         </div>
       </div>
@@ -291,7 +291,9 @@
           : dearborn
           ? "Provide your name and contact information to register your interest in Dearborn Heights for staff review. This does not book a tour or submit an application."
           : showing
-          ? "Select the property you want to tour and provide your contact information. Dearborn Heights offers online scheduling. Detroit tour requests are reviewed by staff. Submitting this form does not confirm a booking."
+          ? (detroitSchedulingEnabled
+              ? "Select the property you want to tour and provide your contact information. You can continue to Calendly to choose an available showing time. Submitting this form does not confirm a booking."
+              : "Select the property you want to tour and provide your contact information. Dearborn Heights offers online scheduling. Detroit tour requests are reviewed by staff. Submitting this form does not confirm a booking.")
           : "Provide your first name, last name, and either an email address or phone number. Your request will be recorded so the landlord or property manager can review it and reach out.";
 
       document.getElementById("inquiryExtraFields").hidden =
@@ -353,12 +355,15 @@
       openLeadForm("human");
     });
     let isLiveIntake = false;
+    let detroitSchedulingEnabled = false;
     let turnstileWidgetId = null;
     let renderTurnstile = null;
     window.onRentalTurnstileLoaded = () => {
       if (typeof renderTurnstile === "function") renderTurnstile();
     };
     fetch("/api/crm/status").then(r => r.json()).then(status => {
+      detroitSchedulingEnabled =
+        status.detroitSchedulingEnabled === true;
       if (status.publicIntakeEnabled && status.stagingTestMode) {
         scheduleTourJump.hidden = false;
         humanHelpJump.hidden = false;
@@ -511,17 +516,41 @@
         const nextLink = document.getElementById("showingNextLink");
         nextSection.hidden = true;
         nextLink.removeAttribute("href");
+        let trustedShowingDisplayed = false;
+
         try {
           // Show only the trusted link returned after recorded intake.
           // Calendly, not this page, confirms a booking.
           const steps = result.nextSteps || null;
           if (steps && steps.showingAvailable &&
-              selectedTarget === "ziegler" &&
+              (selectedTarget === "ziegler" ||
+                (selectedTarget === "virginia" &&
+                 detroitSchedulingEnabled)) &&
               steps.propertyId === selectedTarget &&
               steps.bookingRecorded === false && typeof steps.showingUrl === "string") {
             const verified = new URL(steps.showingUrl);
-            if (verified.protocol === "https:" && verified.hostname === "calendly.com") {
+            const expectedPath = selectedTarget === "virginia"
+              ? "/altruistic-re/detroit-rental"
+              : "/altruistic-re/dearborn-heights-rental";
+
+            if (verified.protocol === "https:" &&
+                verified.hostname === "calendly.com" &&
+                !verified.username &&
+                !verified.password &&
+                !verified.port &&
+                !verified.search &&
+                !verified.hash &&
+                verified.pathname.replace(/\/$/,"") === expectedPath) {
+              trustedShowingDisplayed = true;
               nextLink.href = verified.href;
+
+              if (selectedTarget === "virginia") {
+                nextLink.textContent =
+                  "Continue to Detroit Calendly scheduling";
+              } else {
+                nextLink.textContent =
+                  "Continue to Dearborn Heights Calendly scheduling";
+              }
               nextSection.hidden = false;
               showingNextTurn.hidden = false;
               messages.appendChild(showingNextTurn);
@@ -536,9 +565,11 @@
         contactIntakeTurn.hidden = true;
         const notice = document.getElementById("leadStatus");
         notice.textContent = "";
-        addMessage(intent === "showing" && selectedTarget === "virginia"
+        addMessage(trustedShowingDisplayed && selectedTarget === "virginia"
+          ? "Your Detroit inquiry has been recorded. Continue to Calendly to choose your showing time. Your booking is confirmed through Calendly; staff will reconcile it with your inquiry."
+          : intent === "showing" && selectedTarget === "virginia"
           ? "Your Detroit tour request has been recorded for staff review. No tour has been booked."
-          : result.nextSteps?.showingAvailable && selectedTarget === "ziegler"
+          : trustedShowingDisplayed && selectedTarget === "ziegler"
           ? "Your contact details are saved. Now select a showing time using Calendly. Nothing is booked yet."
           : intent === "detroit"
             ? "Your Detroit rental interest has been recorded for staff review. No tour or application has been booked."
