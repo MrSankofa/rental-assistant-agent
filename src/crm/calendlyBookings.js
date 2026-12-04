@@ -102,6 +102,31 @@ async function processBooking(crm, event) {
 
       if (row.value.status === "cancelled") break;
 
+      // A competing appointment never acquired the
+      // engagement lifecycle. Its cancellation must
+      // not transition that engagement.
+      if (
+        row.value.status === "pending-review" &&
+        row.value.crmSyncStatus === "requires-review" &&
+        row.value.reviewReason === "competing-tour-ownership"
+      ) {
+        try {
+          await crm.store.replace("bookings", id, {
+            ...row.value,
+            status: "cancelled",
+            crmSyncStatus: "requires-review",
+            updatedAt: new Date().toISOString()
+          }, row.version);
+
+          return { status: "requires-review" };
+
+        } catch (error) {
+          if (!(error instanceof StoreConflict)) throw error;
+          if (attempt === 3) throw error;
+          continue;
+        }
+      }
+
       try {
         await crm.store.replace("bookings", id, {
           ...row.value,

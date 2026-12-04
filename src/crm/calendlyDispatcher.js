@@ -298,7 +298,14 @@ async function dispatchCalendlyWebhook({
       existing.value.providerInviteeId !== normalized.inviteeId ||
       existing.value.propertyId !== ownership.propertyId ||
       !existing.value.engagementId ||
-      !["scheduled", "cancelled"].includes(existing.value.status)) {
+      !(
+        ["scheduled", "cancelled"].includes(existing.value.status) ||
+        (
+          existing.value.status === "pending-review" &&
+          existing.value.crmSyncStatus === "requires-review" &&
+          existing.value.reviewReason === "competing-tour-ownership"
+        )
+      )) {
     return review("booking-ownership-unavailable");
   }
 

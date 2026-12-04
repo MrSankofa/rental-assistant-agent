@@ -476,3 +476,66 @@ describe.each(["virginia","ziegler"])(
     });
   }
 );
+
+describe.each(["virginia","ziegler"])(
+  "Competing appointment cancellation: %s",
+  propertyId=>{
+
+    test("cancellation does not cancel the active manual appointment",async()=>{
+      const f=await fixture(propertyId);
+
+      const manual=await f.manual();
+
+      const id=bookingId(f.created.inviteeId);
+
+      await f.crm.store.create(
+        "bookings",id,{
+          id,
+          provider:"calendly",
+          providerInviteeId:f.created.inviteeId,
+          engagementId:f.engagementId,
+          propertyId,
+          startsAt:f.created.startsAt,
+          endsAt:f.created.endsAt,
+          status:"pending-review",
+          crmSyncStatus:"requires-review",
+          reviewReason:"competing-tour-ownership",
+          createdAt:now.toISOString(),
+          updatedAt:now.toISOString()
+        }
+      );
+
+      await processBooking(f.crm,f.canceled);
+
+      const booking=await f.crm.store.get(
+        "bookings",id
+      );
+
+      expect(booking.value).toMatchObject({
+        status:"cancelled",
+        crmSyncStatus:"requires-review"
+      });
+
+      const e=await f.crm.history(
+        f.engagementId
+      );
+
+      expect(e.stage).toBe("TOUR_SCHEDULED");
+
+      expect(e.activeTourBookingId)
+        .toBe(manual.bookingId);
+
+      await processBooking(f.crm,f.canceled);
+
+      const afterRetry=await f.crm.history(
+        f.engagementId
+      );
+
+      expect(afterRetry.activeTourBookingId)
+        .toBe(manual.bookingId);
+
+      expect(afterRetry.stage)
+        .toBe("TOUR_SCHEDULED");
+    });
+  }
+);

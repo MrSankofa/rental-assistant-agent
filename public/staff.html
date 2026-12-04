@@ -643,6 +643,7 @@ function message(text){q("message").textContent=text;}
 let manualTourState=null;
 let manualTourLoadSequence=0;
 let manualTourBusy=false;
+let manualTourPendingRequest=null;
 
 const manualTourStages=new Set([
   "CONTACT_CAPTURED",
@@ -930,7 +931,6 @@ q("manualTourForm").addEventListener(
     const body={
       action,
       expectedVersion:manualTourState.version,
-      requestId:crypto.randomUUID(),
       confirmed:q("manualTourConfirmed").checked
     };
 
@@ -961,6 +961,23 @@ q("manualTourForm").addEventListener(
         body.source=q("manualTourSource").value;
       }
 
+      const fingerprint=JSON.stringify([
+        engagementId,body
+      ]);
+
+      if(
+        !manualTourPendingRequest ||
+        manualTourPendingRequest.fingerprint!==fingerprint
+      ){
+        manualTourPendingRequest={
+          fingerprint,
+          requestId:crypto.randomUUID()
+        };
+      }
+
+      body.requestId=
+        manualTourPendingRequest.requestId;
+
       manualTourBusy=true;
 
       q("manualTourSave").disabled=true;
@@ -971,6 +988,8 @@ q("manualTourForm").addEventListener(
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify(body)
       });
+
+      manualTourPendingRequest=null;
 
       await loadManualTours();
 
