@@ -7,8 +7,7 @@ const {
 }=require("./storage");
 
 const {
-  inspectDeletion,
-  productionTestContact
+  inspectDeletion
 }=require("./prospectDeletion");
 
 const fail=(status,message)=>
@@ -20,7 +19,7 @@ async function previewPersistentDeletion(
   const preview=await inspectDeletion(
     crm,engagementId,{
       actor,
-      allowLiveTest:true
+      allowAnyProspect:true
     }
   );
 
@@ -40,10 +39,9 @@ async function previewPersistentDeletion(
     throw fail(409,"Record changed; inspect again");
   }
 
-  if(!productionTestContact(contact.value) ||
-     engagement.value.origin!=="manual-staff"){
+  if(contact.value.archivedAt){
     blockers.push(
-      "Only manually recorded test prospects are supported"
+      "Contact identity requires reconciliation"
     );
   }
 
@@ -81,16 +79,16 @@ async function deletePersistentTestProspect(
 ){
   if(!input ||
      input.confirmed!==true ||
-     input.testRecordConfirmed!==true ||
-     input.confirmationText!=="DELETE TEST PROSPECT" ||
+     input.permanentDeletionConfirmed!==true ||
+     input.confirmationText!=="DELETE PROSPECT" ||
      typeof input.email!=="string" ||
      !/^[a-f0-9]{64}$/.test(input.fingerprint || "")){
-    throw fail(400,"Explicit test deletion confirmation required");
+    throw fail(400,"Explicit permanent deletion confirmation required");
   }
 
   const allowed=new Set([
     "confirmed",
-    "testRecordConfirmed",
+    "permanentDeletionConfirmed",
     "confirmationText",
     "email",
     "fingerprint"
@@ -111,7 +109,7 @@ async function deletePersistentTestProspect(
     throw fail(
       409,
       preview.blockers.join("; ") ||
-      "Test deletion unavailable"
+      "Prospect deletion unavailable"
     );
   }
 
@@ -142,12 +140,12 @@ async function deletePersistentTestProspect(
       id:auditId,
       scope:crm.scope,
       actor,
-      type:"verified-test-prospect-deleted",
+      type:"prospect-permanently-deleted",
       entityId:engagementId,
       details:{
         counts:preview.counts,
         documentCount:preview.documentCount,
-        testRecordConfirmed:true,
+        permanentDeletionConfirmed:true,
         fingerprint:preview.fingerprint
       },
       at:new Date().toISOString()

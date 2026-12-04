@@ -109,7 +109,7 @@ function belongsTo(record,contactId,engagementId){
 }
 
 async function inspectDeletion(
-  crm,engagementId,{actor,allowLiveTest=false}={}
+  crm,engagementId,{actor,allowLiveTest=false,allowAnyProspect=false}={}
 ){
   authorize(crm,actor);
 
@@ -200,7 +200,7 @@ async function inspectDeletion(
       engagement.origin==="manual-staff"
     );
 
-  if(!verifiedTest){
+  if(!verifiedTest && !allowAnyProspect){
     block("Verified test identity required");
   }
 
@@ -364,7 +364,8 @@ async function inspectDeletion(
     archivedAt:engagement.archivedAt || null,
     verifiedTest,
     previewEligible:
-      verifiedTest && blockers.length===0,
+      (verifiedTest || allowAnyProspect) &&
+      blockers.length===0,
     executionEnabled:false,
     blockers,
     counts,

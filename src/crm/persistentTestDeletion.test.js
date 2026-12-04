@@ -60,8 +60,8 @@ async function fixture(){
     deletePersistentTestProspect(
       crm,lead.engagementId,{
         confirmed:true,
-        testRecordConfirmed:true,
-        confirmationText:"DELETE TEST PROSPECT",
+        permanentDeletionConfirmed:true,
+        confirmationText:"DELETE PROSPECT",
         email:input.email,
         fingerprint:p.fingerprint,
         ...patch
@@ -108,17 +108,17 @@ test("incorrect email blocks deletion",async()=>{
   )).rejects.toHaveProperty("status",409);
 });
 
-test("explicit test attestation is required",async()=>{
+test("explicit permanent deletion attestation is required",async()=>{
   const f=await fixture();
 
   await expect(f.remove(
     await f.preview(),{
-      testRecordConfirmed:false
+      permanentDeletionConfirmed:false
     }
   )).rejects.toHaveProperty("status",400);
 });
 
-test("communication-consented contacts are protected",async()=>{
+test("communication consent alone does not block deletion",async()=>{
   const f=await fixture();
 
   const row=await f.crm.store.get(
@@ -137,7 +137,7 @@ test("communication-consented contacts are protected",async()=>{
   );
 
   expect((await f.preview()).executionEnabled)
-    .toBe(false);
+    .toBe(true);
 });
 
 test("automation task dependencies block deletion",async()=>{
@@ -155,7 +155,7 @@ test("automation task dependencies block deletion",async()=>{
     .toBe(false);
 });
 
-test("a non-test contact cannot be deleted",async()=>{
+test("ordinary prospect names are eligible for deletion",async()=>{
   const f=await fixture();
 
   const row=await f.crm.store.get(
@@ -170,5 +170,111 @@ test("a non-test contact cannot be deleted",async()=>{
   );
 
   expect((await f.preview()).executionEnabled)
-    .toBe(false);
+    .toBe(true);
+});
+
+test("ordinary public inquiry can be deleted and recreated",async()=>{
+  const {
+    persistAtomicPublicInquiry
+  }=require("./atomicPublicIntake");
+
+  const crm=new CRM(
+    new MemoryStore(),"rental-live"
+  );
+
+  const input={
+    contact:{
+      name:"Example Rental Prospect",
+      email:"public-reuse@example.test",
+      phone:"",
+      preferredChannel:"email"
+    },
+    targetId:"virginia",
+    source:"website",
+    interest:"General property question",
+    consent:{
+      recording:true,
+      email:true,
+      sms:false
+    }
+  };
+
+  await persistAtomicPublicInquiry(crm,input);
+
+  const [engagement]=await crm.listEngagements();
+
+  const row=await crm.store.get(
+    "engagements",engagement.id
+  );
+
+  await changeArchiveState(
+    crm,engagement.id,{
+      action:"archive",
+      confirmed:true,
+      reason:"Owner requested removal",
+      expectedVersion:row.version
+    },{actor}
+  );
+
+  const preview=await previewPersistentDeletion(
+    crm,engagement.id,{actor}
+  );
+
+  expect(preview.executionEnabled).toBe(true);
+
+  await deletePersistentTestProspect(
+    crm,engagement.id,{
+      confirmed:true,
+      permanentDeletionConfirmed:true,
+      confirmationText:"DELETE PROSPECT",
+      email:input.contact.email,
+      fingerprint:preview.fingerprint
+    },{actor}
+  );
+
+  expect(await crm.store.get(
+    "contacts",engagement.contactId
+  )).toBeNull();
+
+  expect(await crm.store.get(
+    "engagements",engagement.id
+  )).toBeNull();
+
+  expect(await crm.store.list(
+    "contactidentities"
+  )).toHaveLength(0);
+
+  await persistAtomicPublicInquiry(crm,input);
+
+  const recreated=await crm.store.get(
+    "engagements",engagement.id
+  );
+
+  expect(recreated.value.stage)
+    .toBe("CONTACT_CAPTURED");
+
+  expect(recreated.value.archivedAt)
+    .toBeFalsy();
+});
+
+test("shared contact blocks destructive deletion",async()=>{
+  const f=await fixture();
+
+  await createManualProspect(
+    f.crm,{
+      ...f.input,
+      targetId:"ziegler"
+    },{actor}
+  );
+
+  const preview=await f.preview();
+
+  expect(preview.executionEnabled).toBe(false);
+
+  expect(preview.blockers).toContain(
+    "Contact is shared by another engagement"
+  );
+
+  await expect(f.remove(preview))
+    .rejects.toHaveProperty("status",409);
 });

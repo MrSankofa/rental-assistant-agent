@@ -1329,7 +1329,7 @@ async function refreshArchivedProspects(){
       const remove=document.createElement("button");
 
       remove.type="button";
-      remove.textContent="Permanently delete test prospect";
+      remove.textContent="Permanently delete prospect";
 
       remove.addEventListener("click",async()=>{
         if(archiveBusy)return;
@@ -1360,21 +1360,21 @@ async function refreshArchivedProspects(){
           ).join("\\n");
 
           if(!window.confirm(
-            "I confirm this is my test prospect, "+
-            "not a genuine rental applicant.\\n\\n"+
+            "I confirm that this prospect should be permanently deleted. "+
+            "This operation cannot be undone.\\n\\n"+
             "The following records will be permanently removed:\\n"+
             inventory+
             "\\n\\nAudit history is retained."
           ))return;
 
           const email=window.prompt(
-            "Type the test prospect's email to confirm."
+            "Type the prospect's email to confirm."
           );
 
           if(email===null)return;
 
           const confirmationText=window.prompt(
-            "Type DELETE TEST PROSPECT to continue."
+            "Type DELETE PROSPECT to continue."
           );
 
           if(confirmationText===null)return;
@@ -1384,7 +1384,7 @@ async function refreshArchivedProspects(){
             headers:{"Content-Type":"application/json"},
             body:JSON.stringify({
               confirmed:true,
-              testRecordConfirmed:true,
+              permanentDeletionConfirmed:true,
               email,
               confirmationText,
               fingerprint:preview.fingerprint
@@ -1394,7 +1394,7 @@ async function refreshArchivedProspects(){
           await reload();
 
           archiveMessage(
-            "Test prospect deleted. "+
+            "Prospect permanently deleted. "+
             "Its contact identity can be reused."
           );
 
