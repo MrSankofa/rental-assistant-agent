@@ -510,6 +510,93 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
     </div>
   </details>
 
+  <details id="prospectArchivePanel" hidden>
+    <summary>Archive and restore prospects</summary>
+
+    <div class="staff-milestone-form"
+         style="max-width:700px;margin-top:16px">
+
+      <p class="muted">
+        Archiving removes an inquiry from the active pipeline
+        without deleting its contact, appointments or history.
+        Restore an inquiry to resume its previous lifecycle.
+      </p>
+
+      <label for="archiveProspectSelection">
+        Active prospect
+      </label>
+
+      <select id="archiveProspectSelection">
+        <option value="">Choose a prospect</option>
+      </select>
+
+      <div id="archiveEligibility"></div>
+
+      <form id="archiveProspectForm" hidden>
+
+        <label for="archiveProspectReason">
+          Reason for archiving
+        </label>
+
+        <textarea id="archiveProspectReason"
+                  minlength="3"
+                  maxlength="300"
+                  rows="3"
+                  required></textarea>
+
+        <label>
+          <input id="archiveProspectConfirmed"
+                 type="checkbox" required>
+          I confirm that this inquiry should be archived.
+        </label>
+
+        <button id="archiveProspectSave" type="submit">
+          Archive prospect
+        </button>
+      </form>
+
+      <hr>
+
+      <h3>Archived prospects</h3>
+
+      <button id="archiveRefresh" type="button">
+        Refresh archived records
+      </button>
+
+      <div id="archivedProspectRecords"></div>
+
+      <form id="restoreProspectForm" hidden>
+
+        <p id="restoreProspectTarget"></p>
+
+        <label for="restoreProspectReason">
+          Reason for restoring
+        </label>
+
+        <textarea id="restoreProspectReason"
+                  minlength="3"
+                  maxlength="300"
+                  rows="3"
+                  required></textarea>
+
+        <label>
+          <input id="restoreProspectConfirmed"
+                 type="checkbox" required>
+          I confirm that this inquiry should return
+          to the active pipeline.
+        </label>
+
+        <button id="restoreProspectSave" type="submit">
+          Restore prospect
+        </button>
+      </form>
+
+      <p id="archiveProspectMessage"
+         role="status" aria-live="polite"></p>
+
+    </div>
+  </details>
+
   <p id="ownerProspectMessage"
      role="status" aria-live="polite"></p>
 </section>
@@ -1012,6 +1099,310 @@ q("manualTourForm").addEventListener(
   }
 );
 
+let archiveAvailable=false;
+let archiveSelection=null;
+let archiveRestoreSelection=null;
+let archiveLoadSequence=0;
+let archiveListSequence=0;
+let archiveBusy=false;
+
+function archiveMessage(value){
+  q("archiveProspectMessage").textContent=value;
+}
+
+function archiveEndpoint(id){
+  return "/api/staff/prospects/by-engagement/"+
+    encodeURIComponent(id)+"/archive";
+}
+
+function clearArchiveSelection(){
+  archiveLoadSequence++;
+  archiveSelection=null;
+
+  q("archiveEligibility").replaceChildren();
+  q("archiveProspectForm").reset();
+  q("archiveProspectForm").hidden=true;
+}
+
+function clearRestoreSelection(){
+  archiveRestoreSelection=null;
+
+  q("restoreProspectForm").reset();
+  q("restoreProspectForm").hidden=true;
+  q("restoreProspectTarget").textContent="";
+}
+
+function archiveParagraph(parent,value){
+  const p=document.createElement("p");
+  p.textContent=value;
+  parent.appendChild(p);
+  return p;
+}
+
+async function inspectSelectedArchive(){
+  clearArchiveSelection();
+
+  if(!archiveAvailable)return;
+
+  const id=q("archiveProspectSelection").value;
+  const sequence=archiveLoadSequence;
+
+  if(!id)return;
+
+  try{
+    const result=await json(
+      archiveEndpoint(id)
+    );
+
+    if(sequence!==archiveLoadSequence ||
+       !archiveAvailable ||
+       q("archiveProspectSelection").value!==id){
+      return;
+    }
+
+    archiveSelection=result;
+
+    const target=q("archiveEligibility");
+
+    archiveParagraph(
+      target,"Current stage: "+result.stage
+    );
+
+    if(result.canArchive){
+      archiveParagraph(
+        target,"This inquiry is eligible for archiving."
+      );
+
+      q("archiveProspectForm").hidden=false;
+    }else{
+      archiveParagraph(
+        target,"Archive unavailable:"
+      );
+
+      for(const reason of result.blockers || []){
+        archiveParagraph(target,reason);
+      }
+    }
+
+  }catch(error){
+    if(sequence===archiveLoadSequence){
+      archiveMessage(error.message);
+    }
+  }
+}
+
+async function refreshArchivedProspects(){
+  if(!archiveAvailable)return;
+
+  clearRestoreSelection();
+
+  const sequence=++archiveListSequence;
+
+  const target=q("archivedProspectRecords");
+  target.replaceChildren();
+
+  try{
+    const result=await json(
+      "/api/staff/prospects/archived"
+    );
+
+    if(sequence!==archiveListSequence ||
+       !archiveAvailable)return;
+
+    const records=result.records || [];
+
+    if(!records.length){
+      archiveParagraph(
+        target,"No archived inquiries."
+      );
+      return;
+    }
+
+    for(const record of records){
+      const article=document.createElement("article");
+
+      article.className="staff-task-card";
+
+      const heading=document.createElement("h4");
+      heading.textContent=record.name+
+        " | "+propertyName(record.propertyId);
+
+      article.appendChild(heading);
+
+      archiveParagraph(
+        article,"Stage: "+record.stage
+      );
+
+      archiveParagraph(
+        article,"Archived: "+stamp(record.archivedAt)
+      );
+
+      archiveParagraph(
+        article,"Reason: "+record.archiveReason
+      );
+
+      const button=document.createElement("button");
+
+      button.type="button";
+      button.textContent="Restore this prospect";
+
+      button.addEventListener("click",()=>{
+        if(archiveBusy)return;
+
+        clearRestoreSelection();
+
+        archiveRestoreSelection=record;
+
+        q("restoreProspectTarget").textContent=
+          "Restore "+record.name+
+          " | "+propertyName(record.propertyId);
+
+        q("restoreProspectForm").hidden=false;
+      });
+
+      article.appendChild(button);
+      target.appendChild(article);
+    }
+
+  }catch(error){
+    if(sequence===archiveListSequence){
+      archiveMessage(error.message);
+    }
+  }
+}
+
+function archiveAvailability(data){
+  archiveAvailable=
+    data.prospectArchiveEnabled===true &&
+    data.ownerProspectsEnabled===true;
+
+  q("prospectArchivePanel").hidden=
+    !archiveAvailable;
+
+  clearArchiveSelection();
+  clearRestoreSelection();
+
+  archiveListSequence++;
+
+  q("archivedProspectRecords").replaceChildren();
+
+  if(!archiveAvailable)return;
+
+  const select=q("archiveProspectSelection");
+  const source=q("ownerEditSelection");
+
+  select.replaceChildren(
+    ...Array.from(source.options).map(
+      option=>option.cloneNode(true)
+    )
+  );
+
+  select.value="";
+
+  refreshArchivedProspects();
+}
+
+async function submitArchiveOperation(
+  action,selection,reason,confirmed
+){
+  if(!archiveAvailable ||
+     archiveBusy ||
+     !selection)return;
+
+  if(!confirmed){
+    archiveMessage("Confirm the operation first.");
+    return;
+  }
+
+  archiveBusy=true;
+
+  const controls=[
+    "archiveProspectSelection",
+    "archiveProspectSave",
+    "restoreProspectSave",
+    "archiveRefresh"
+  ];
+
+  for(const id of controls){
+    q(id).disabled=true;
+  }
+
+  try{
+    await json(
+      archiveEndpoint(selection.engagementId),{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({
+          action,
+          reason,
+          confirmed,
+          expectedVersion:selection.version
+        })
+      }
+    );
+
+    await reload();
+
+    archiveMessage(
+      action==="archive"
+        ?"Prospect archived successfully."
+        :"Prospect restored successfully."
+    );
+
+  }catch(error){
+    archiveMessage(
+      error.message+
+      " Refresh records before retrying."
+    );
+  }finally{
+    archiveBusy=false;
+
+    for(const id of controls){
+      q(id).disabled=false;
+    }
+  }
+}
+
+q("archiveProspectSelection").addEventListener(
+  "change",inspectSelectedArchive
+);
+
+q("archiveRefresh").addEventListener(
+  "click",refreshArchivedProspects
+);
+
+q("archiveProspectForm").addEventListener(
+  "submit",async event=>{
+    event.preventDefault();
+
+    if(!archiveSelection ||
+       archiveSelection.engagementId!==
+         q("archiveProspectSelection").value){
+      return;
+    }
+
+    await submitArchiveOperation(
+      "archive",
+      archiveSelection,
+      q("archiveProspectReason").value,
+      q("archiveProspectConfirmed").checked
+    );
+  }
+);
+
+q("restoreProspectForm").addEventListener(
+  "submit",async event=>{
+    event.preventDefault();
+
+    await submitArchiveOperation(
+      "restore",
+      archiveRestoreSelection,
+      q("restoreProspectReason").value,
+      q("restoreProspectConfirmed").checked
+    );
+  }
+);
+
 let ownerContactSelection = null;
 let ownerProspectsAvailable = false;
 let ownerProspectsLive = false;
@@ -1296,6 +1687,7 @@ async function reload(){
   const data=await json("/api/staff/dashboard");
   ownerProspectAvailability(data);
   manualTourAvailability(data);
+  archiveAvailability(data);
   q("rentalInventorySection").hidden =
     data.rentalInventoryEnabled !== true;
   const pipeline=q("pipeline"),tasks=q("tasks");pipeline.replaceChildren();tasks.replaceChildren();

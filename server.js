@@ -8,6 +8,7 @@ const { verifyIapIdentity } = require("./src/http/iapIdentity");
 const {
   ownerProspectsEnabled,
   manualToursEnabled,
+  prospectArchiveEnabled,
   handleOwnerProspectRoute
 } = require("./src/http/ownerProspectRoutes");
 const { handleCalendlyWebhook } = require("./src/http/calendlyWebhookRoute");
@@ -323,6 +324,9 @@ const server = http.createServer(async (req, res) => {
 
         dashboard.manualToursEnabled =
           manualToursEnabled(process.env);
+
+        dashboard.prospectArchiveEnabled =
+          prospectArchiveEnabled(process.env);
 
         dashboard.rentalInventoryEnabled =
           inventoryRoutes.enabled(process.env,crm);

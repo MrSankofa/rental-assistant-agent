@@ -14,6 +14,12 @@ const {
   manageManualTour
 }=require("../crm/manualTours");
 
+const {
+  inspectArchive,
+  listArchivedProspects,
+  changeArchiveState
+}=require("../crm/prospectArchive");
+
 const fail = (status,message) =>
   Object.assign(new Error(message),{status});
 
@@ -59,6 +65,11 @@ function ownerProspectsEnabled(env) {
 function manualToursEnabled(env){
   return ownerProspectsEnabled(env) &&
     env.PHASE26_MANUAL_TOURS_ENABLED==="true";
+}
+
+function prospectArchiveEnabled(env){
+  return ownerProspectsEnabled(env) &&
+    env.PHASE26_PROSPECT_ARCHIVE_ENABLED==="true";
 }
 
 function reply(res,status,value) {
@@ -176,7 +187,16 @@ async function handleOwnerProspectRoute({
     /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/tours$/
   );
 
-  if (!collection && !contactPath && !engagementPath && !tourPath) {
+  const archivePath=pathname.match(
+    /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/archive$/
+  );
+
+  const archiveList=
+    pathname==="/api/staff/prospects/archived";
+
+  if (!collection && !contactPath &&
+      !engagementPath && !tourPath &&
+      !archivePath && !archiveList) {
     return false;
   }
 
@@ -205,6 +225,21 @@ async function handleOwnerProspectRoute({
     return true;
   }
 
+  if((archivePath || archiveList) &&
+     !prospectArchiveEnabled(env)){
+    reply(res,404,{error:"Not found"});
+    return true;
+  }
+
+  const archiveReading=
+    archivePath && req.method==="GET";
+
+  const archiveWriting=
+    archivePath && req.method==="POST";
+
+  const archiveListing=
+    archiveList && req.method==="GET";
+
   const tourReading=tourPath && req.method==="GET";
   const tourWriting=tourPath && req.method==="POST";
 
@@ -214,12 +249,15 @@ async function handleOwnerProspectRoute({
     req.method === "GET";
 
   if (!creating && !editing && !reading &&
-      !tourReading && !tourWriting) {
+      !tourReading && !tourWriting &&
+      !archiveReading && !archiveWriting &&
+      !archiveListing) {
     reply(res,405,{error:"Method not allowed"});
     return true;
   }
 
-  if (creating || editing || tourWriting) {
+  if (creating || editing ||
+      tourWriting || archiveWriting) {
     if (!env.PUBLIC_ORIGIN ||
         req.headers.origin !== env.PUBLIC_ORIGIN ||
         req.headers["sec-fetch-site"] === "cross-site") {
@@ -263,6 +301,72 @@ async function handleOwnerProspectRoute({
   }
 
   try {
+    if(archiveListing){
+      const records=await listArchivedProspects(
+        crm,{actor}
+      );
+
+      const visible=[];
+
+      for(const record of records){
+        const engagement=await crm.store.get(
+          "engagements",record.engagementId
+        );
+
+        if(!engagement?.value.archivedAt){
+          continue;
+        }
+
+        try{
+          await loadContact(
+            crm,engagement.value.contactId,live
+          );
+
+          visible.push(record);
+
+        }catch(error){
+          if(![400,404,409].includes(error.status)){
+            throw error;
+          }
+        }
+      }
+
+      reply(res,200,{records:visible});
+      return true;
+    }
+
+    if(archiveReading || archiveWriting){
+      const engagementId=archivePath[1];
+
+      const row=await crm.store.get(
+        "engagements",engagementId
+      );
+
+      if(!row ||
+         row.value.domain!=="rental" ||
+         (row.value.scope &&
+          row.value.scope!==expectedScope)){
+        throw fail(404,"Engagement unavailable");
+      }
+
+      await loadContact(
+        crm,row.value.contactId,live
+      );
+
+      const result=archiveReading
+        ?await inspectArchive(
+          crm,engagementId,{actor}
+        )
+        :await changeArchiveState(
+          crm,engagementId,
+          await readBody(req),
+          {actor}
+        );
+
+      reply(res,200,result);
+      return true;
+    }
+
     if(tourReading || tourWriting){
       const engagementId=tourPath[1];
 
@@ -390,5 +494,6 @@ async function handleOwnerProspectRoute({
 module.exports = {
   ownerProspectsEnabled,
   manualToursEnabled,
+  prospectArchiveEnabled,
   handleOwnerProspectRoute
 };
