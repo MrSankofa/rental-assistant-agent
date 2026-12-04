@@ -781,6 +781,13 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
     <input id="customTemplateTitle" maxlength="100">
 
     <label for="customTemplateBody">Message template</label>
+
+    <p class="muted">
+      Available variables:
+      {{firstName}}, {{fullName}}, {{propertyName}},
+      {{unitName}}, {{agentLink}}, {{prospectLink}}.
+      Variables are filled when composing a response.
+    </p>
     <textarea id="customTemplateBody" maxlength="6000"
       rows="6"></textarea>
 
@@ -1886,6 +1893,11 @@ let customTemplates=[];
 let catalogRecords=[];
 let catalogOfferings=[];
 let selectedUnitInquiry=null;
+let communicationRecipient=null;
+let communicationSequence=0;
+
+const brandedAgentLink=
+  "https://rentals.altruisticdevelopment.com/";
 
 function fghPost(path,body){
   return json(path,{
@@ -1925,6 +1937,8 @@ async function fghRun(statusId,operation){
 }
 
 function clearPrivateLink(){
+  communicationSequence++;
+  communicationRecipient=null;
   q("personalizedLinkResult").value="";
   q("customMessageDraft").value="";
   q("customMessageConfirmed").checked=false;
@@ -2033,12 +2047,116 @@ q("customTemplateDelete").onclick=()=>
       "Template deleted.");
   });
 
-q("customTemplateUse").onclick=()=>{
-  q("customMessageDraft").value=
-    q("customTemplateBody").value;
+async function loadCommunicationRecipient(id){
+  if(!id)return null;
 
-  q("customMessageConfirmed").checked=false;
-};
+  const [contact,inquiry]=await Promise.all([
+    json("/api/staff/prospects/by-engagement/"+
+      encodeURIComponent(id)),
+    json("/api/staff/prospects/by-engagement/"+
+      encodeURIComponent(id)+"/unit")
+  ]);
+
+  const fullName=contact.name || "";
+
+  const unit=catalogOfferings.find(
+    row=>row.offeringId===inquiry.requestedOfferingId
+  );
+
+  return {
+    id,
+    fullName,
+    firstName:fullName.trim().split(/\s+/)[0] || "",
+    propertyName:propertyName(inquiry.propertyId),
+    unitName:unit?.label || ""
+  };
+}
+
+function composeCustomMessage(base,recipient,link){
+  const values={
+    firstName:recipient?.firstName || "",
+    fullName:recipient?.fullName || "",
+    propertyName:recipient?.propertyName || "",
+    unitName:recipient?.unitName || "",
+    agentLink:link || brandedAgentLink,
+    prospectLink:link || "{{prospectLink}}"
+  };
+
+  let result=base.replace(
+    /\{\{(firstName|fullName|propertyName|unitName|agentLink|prospectLink)\}\}/g,
+    (match,key)=>values[key] || match
+  );
+
+  if(recipient?.firstName &&
+     !base.includes("{{firstName}}") &&
+     !base.includes("{{fullName}}")){
+    if(/^(hello|hi|hey)[!,]?\s*/i.test(result)){
+      result=result.replace(
+        /^(hello|hi|hey)[!,]?\s*/i,
+        "Hi "+recipient.firstName+"!\n\n"
+      );
+    }else{
+      result="Hi "+recipient.firstName+"!\n\n"+result;
+    }
+  }
+
+  if(link){
+    result=result.replaceAll(
+      brandedAgentLink,link
+    );
+
+    if(!result.includes(link)){
+      result=result.trim()+"\n\n"+link;
+    }
+
+    let found=false;
+
+    result=result.split(link).map(
+      (part,index)=>{
+        if(index===0)return part;
+        if(found)return part;
+        found=true;
+        return link+part;
+      }
+    ).join("");
+  }
+
+  return result.trim();
+}
+
+q("customTemplateUse").onclick=()=>
+  fghRun("customCommunicationStatus",async()=>{
+    const base=q("customTemplateBody").value;
+
+    if(!base.trim()){
+      throw Error(
+        "Select a saved template or write a message first."
+      );
+    }
+
+    const id=q("personalizedProspectSelect").value;
+    const sequence=communicationSequence;
+
+    const recipient=await loadCommunicationRecipient(id);
+
+    if(sequence!==communicationSequence ||
+       id!==q("personalizedProspectSelect").value){
+      return;
+    }
+
+    communicationRecipient=recipient;
+
+    q("customMessageDraft").value=
+      composeCustomMessage(
+        base,recipient,
+        q("personalizedLinkResult").value
+      );
+
+    q("customMessageConfirmed").checked=false;
+
+    fghStatus("customCommunicationStatus",
+      "Response prepared. Review before copying.");
+  });
 
 q("personalizedProspectSelect").onchange=
   clearPrivateLink;
@@ -2062,15 +2180,30 @@ q("personalizedLinkGenerate").onclick=()=>
       "Generate a private link for the selected prospect?"
     ))return;
 
+    const generationSequence=communicationSequence;
+
     const result=await fghPost(
       "/api/staff/prospects/by-engagement/"+
       encodeURIComponent(id)+"/personalized-link",
       {confirmed:true}
     );
 
-    if(q("personalizedProspectSelect").value!==id){
+    if(q("personalizedProspectSelect").value!==id ||
+       generationSequence!==communicationSequence){
       return;
     }
+
+    const sequence=communicationSequence;
+
+    const recipient=await loadCommunicationRecipient(id);
+
+    if(sequence!==communicationSequence ||
+       q("personalizedProspectSelect").value!==id ||
+       q("customTemplatePlatform").value==="Airbnb"){
+      return;
+    }
+
+    communicationRecipient=recipient;
 
     q("personalizedLinkResult").value=result.url;
 
@@ -2081,8 +2214,15 @@ q("personalizedLinkGenerate").onclick=()=>
 q("personalizedLinkInsert").onclick=()=>{
   const link=q("personalizedLinkResult").value;
 
-  if(!link ||
-     q("customTemplatePlatform").value==="Airbnb"){
+  if(!link){
+    fghStatus("customCommunicationStatus",
+      "Generate a personalized link first.");
+    return;
+  }
+
+  if(q("customTemplatePlatform").value==="Airbnb"){
+    fghStatus("customCommunicationStatus",
+      "Keep Airbnb booking communication on Airbnb.");
     return;
   }
 
@@ -2090,9 +2230,12 @@ q("personalizedLinkInsert").onclick=()=>{
 
   const base=draft.value || q("customTemplateBody").value;
 
-  draft.value=base.includes("{{prospectLink}}")
-    ?base.replaceAll("{{prospectLink}}",link)
-    :base+"\n\n"+link;
+  draft.value=composeCustomMessage(
+    base,communicationRecipient,link
+  );
+
+  fghStatus("customCommunicationStatus",
+    "Personalized response prepared.");
 
   q("customMessageConfirmed").checked=false;
 };
@@ -2110,8 +2253,10 @@ q("customMessageCopy").onclick=()=>
       throw Error("Review and confirm the response first.");
     }
 
-    if(value.includes("{{prospectLink}}")){
-      throw Error("Insert the personalized link first.");
+    if(/\{\{[^}]+\}\}/.test(value)){
+      throw Error(
+        "Complete the remaining template variables before copying."
+      );
     }
 
     if(q("customTemplatePlatform").value==="Airbnb" &&
