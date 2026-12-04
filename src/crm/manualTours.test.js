@@ -356,3 +356,131 @@ test("manual operations preserve appointment history",async()=>{
   expect(audits[0].nextBooking.startsAt)
     .toBe("2026-12-12T23:00:00.000Z");
 });
+
+describe("Manual prospect creation compatibility",()=>{
+
+  const {
+    createManualProspect
+  }=require("./manualProspects");
+
+  async function manualFixture(propertyId="virginia"){
+    const crm=new CRM(
+      new MemoryStore(),"rental-staging"
+    );
+
+    const lead=await createManualProspect(crm,{
+      name:"Fictional Manual Compatibility",
+      email:"manual-compatibility@example.test",
+      phone:"",
+      source:"Facebook Marketplace",
+      externalReference:"manual-compatibility-001",
+      targetId:propertyId,
+      interest:"Tour inquiry",
+      notes:"Fictional integration regression",
+      recordingConfirmed:true
+    },{actor});
+
+    async function schedule(){
+      const row=await crm.store.get(
+        "engagements",lead.engagementId
+      );
+
+      return manageManualTour(
+        crm,lead.engagementId,{
+          action:"schedule",
+          confirmed:true,
+          expectedVersion:row.version,
+          requestId:require("crypto").randomUUID(),
+          startsAt:"2026-12-10T23:00:00Z",
+          endsAt:"2026-12-10T23:30:00Z",
+          source:"facebook"
+        },{actor,now}
+      );
+    }
+
+    return {crm,lead,schedule};
+  }
+
+  test.each(["virginia","ziegler"])(
+    "loads manually created prospect: %s",
+    async propertyId=>{
+      const f=await manualFixture(propertyId);
+
+      const result=await listTours(
+        f.crm,f.lead.engagementId,{actor}
+      );
+
+      expect(result).toMatchObject({
+        engagementId:f.lead.engagementId,
+        stage:"CONTACT_CAPTURED",
+        bookings:[]
+      });
+    }
+  );
+
+  test.each(["virginia","ziegler"])(
+    "schedules manually created prospect: %s",
+    async propertyId=>{
+      const f=await manualFixture(propertyId);
+
+      const result=await f.schedule();
+
+      expect(result).toMatchObject({
+        stage:"TOUR_SCHEDULED",
+        provider:"manual",
+        deliveryEnabled:false
+      });
+
+      const row=await f.crm.store.get(
+        "contacts",f.lead.contactId
+      );
+
+      expect(row.value.consent).toMatchObject({
+        recording:false,
+        email:false,
+        sms:false
+      });
+
+      expect(row.value.staffRecording.confirmed)
+        .toBe(true);
+    }
+  );
+
+  test.each([
+    ["missing staff confirmation",{
+      confirmed:false
+    }],
+    ["unverified staff identity",{
+      actor:"staff"
+    }],
+    ["invalid authorization timestamp",{
+      at:"invalid"
+    }]
+  ])("rejects %s",async(description,changes)=>{
+    const f=await manualFixture();
+
+    const row=await f.crm.store.get(
+      "contacts",f.lead.contactId
+    );
+
+    await f.crm.store.replace(
+      "contacts",f.lead.contactId,{
+        ...row.value,
+        staffRecording:{
+          ...row.value.staffRecording,
+          ...changes
+        }
+      },row.version
+    );
+
+    await expect(listTours(
+      f.crm,f.lead.engagementId,{actor}
+    )).rejects.toHaveProperty("status",409);
+
+    await expect(f.schedule())
+      .rejects.toHaveProperty("status",409);
+
+    expect(await f.crm.store.list("bookings"))
+      .toHaveLength(0);
+  });
+});

@@ -97,6 +97,23 @@ function validateTime(input,now){
   };
 }
 
+function recordingAuthorized(contact){
+  if(contact?.consent?.recording===true){
+    return true;
+  }
+
+  const recording=contact?.staffRecording;
+
+  return Boolean(
+    contact?.origin==="manual-staff" &&
+    recording?.confirmed===true &&
+    typeof recording.actor==="string" &&
+    /^staff:accounts\.google\.com:[0-9]{6,30}$/
+      .test(recording.actor) &&
+    Number.isFinite(Date.parse(recording.at))
+  );
+}
+
 async function loadProspect(crm,engagementId){
   if(!/^e_[a-f0-9]{40}$/.test(engagementId || "")){
     throw fail(400,"Invalid engagement");
@@ -124,7 +141,7 @@ async function loadProspect(crm,engagementId){
      contact.value.archivedAt ||
      (contact.value.scope &&
        contact.value.scope!==crm.scope) ||
-     contact.value.consent?.recording!==true){
+     !recordingAuthorized(contact.value)){
     throw fail(409,"Prospect requires staff review");
   }
 
