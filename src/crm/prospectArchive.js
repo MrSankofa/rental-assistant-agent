@@ -1,4 +1,7 @@
 "use strict";
+const {archiveReleaseBlocker}=
+  require("./archiveReleaseSafety");
+
 
 const crypto=require("crypto");
 const {StoreConflict}=require("./storage");
@@ -96,6 +99,14 @@ async function loadEngagement(crm,engagementId){
 
 async function archiveBlockers(crm,engagement){
   const blockers=[];
+
+  const releaseBlocker=archiveReleaseBlocker(
+    crm,engagement
+  );
+
+  if(releaseBlocker){
+    blockers.push(releaseBlocker);
+  }
 
   if(!ARCHIVABLE_STAGES.has(engagement.stage)){
     blockers.push(

@@ -1,4 +1,7 @@
 "use strict";
+const {archiveReleaseBlocker}=
+  require("./archiveReleaseSafety");
+
 
 const crypto=require("crypto");
 
@@ -37,6 +40,14 @@ async function previewPersistentDeletion(
 
   if(!contact || !engagement){
     throw fail(409,"Record changed; inspect again");
+  }
+
+  const releaseBlocker=archiveReleaseBlocker(
+    crm,engagement.value
+  );
+
+  if(releaseBlocker){
+    blockers.push(releaseBlocker);
   }
 
   if(contact.value.archivedAt){
