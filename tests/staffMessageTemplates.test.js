@@ -90,7 +90,7 @@ describe("Staff communication template catalog", () => {
         .find(t => t.id.endsWith("-agent"));
 
       expect(template.message).toContain(
-        "https://rental-assistant-live-candidate-mucnnafpaa-ul.a.run.app/"
+        "https://rentals.altruisticdevelopment.com/"
       );
 
       expect(template.message).toMatch(

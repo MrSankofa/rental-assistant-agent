@@ -34,7 +34,9 @@ async function issueReturnLink(store, { contactId, engagementId, email }, { cloc
   const raw = token();
   const issuedAt = nowMs(clock);
   const id = "rl_" + digest(raw);
-  const record = { id, contactId, engagementId, createdAt: iso(issuedAt),
+  const record = { id, contactId, engagementId,
+    identityEpoch: contact.value.identityEpoch || null,
+    createdAt: iso(issuedAt),
     expiresAt: iso(issuedAt + LINK_TTL_MS), consumedAt: null };
   if (!await store.create("returnlinks", id, record)) throw fail(409, "Link conflict");
   return { token: raw, expiresAt: record.expiresAt };
@@ -54,6 +56,8 @@ async function exchangeReturnLink(store, raw, { clock = Date.now } = {}) {
   if (!contact || !engagement ||
       contact.value.archivedAt ||
       engagement.value.archivedAt ||
+      (row.value.identityEpoch || null) !==
+        (contact.value.identityEpoch || null) ||
       engagement.value.contactId !== row.value.contactId ||
       engagement.value.domain !== "rental") throw fail(401, "Invalid or expired link");
 
@@ -69,7 +73,9 @@ async function exchangeReturnLink(store, raw, { clock = Date.now } = {}) {
   const expiresAt = iso(current + SESSION_TTL_MS);
   await store.create("prospectsessions", sessionId,
     { id: sessionId, contactId: row.value.contactId,
-      engagementId: row.value.engagementId, expiresAt, revokedAt: null });
+      engagementId: row.value.engagementId,
+      identityEpoch: row.value.identityEpoch || null,
+      expiresAt, revokedAt: null });
   return { sessionToken: rawSession, expiresAt };
 }
 
@@ -86,7 +92,10 @@ async function getProspectContext(store, rawSession, { clock = Date.now } = {}) 
   const engagement = await store.get("engagements", engagementId);
   if (!contact || !engagement ||
       contact.value.archivedAt ||
-      engagement.value.archivedAt || engagement.value.contactId !== contactId ||
+      engagement.value.archivedAt ||
+      (sessionRow.value.identityEpoch || null) !==
+        (contact.value.identityEpoch || null) ||
+      engagement.value.contactId !== contactId ||
       engagement.value.domain !== "rental") throw fail(403, "Session unavailable");
   // Explicit allowlist: never return confidential staff notes, screening data,
   // underlying CRM document, or any other prospect's records.

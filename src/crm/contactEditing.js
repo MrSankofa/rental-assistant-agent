@@ -251,6 +251,12 @@ async function editContact(
 
   next.provisional = !next.email && !next.phone;
 
+  if(changedFields.includes("email") ||
+     changedFields.includes("phone")){
+    next.identityEpoch=crypto.randomBytes(20)
+      .toString("hex");
+  }
+
   const writes = [];
 
   for (const type of ["email", "phone"]) {

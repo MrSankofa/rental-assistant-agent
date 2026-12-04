@@ -10,7 +10,7 @@
   }
 })(typeof globalThis !== "undefined" ? globalThis : this,()=>{
   const agentUrl =
-    "https://rental-assistant-live-candidate-mucnnafpaa-ul.a.run.app/";
+    "https://rentals.altruisticdevelopment.com/";
 
   const platforms = Object.freeze([
     "Zillow",
