@@ -128,8 +128,17 @@ async function archiveBlockers(crm,engagement){
     t.engagementId===engagement.id &&
     (
       !CLOSED_TASKS.has(t.status) ||
-      ["sending","queued","processing","unknown"]
-        .includes(t.delivery?.status)
+      (
+        t.delivery &&
+        ![
+          "not-sent",
+          "cancelled",
+          "disabled",
+          "accepted",
+          "delivered",
+          "sent"
+        ].includes(t.delivery.status)
+      )
     )
   )){
     blockers.push(
@@ -145,6 +154,24 @@ async function archiveBlockers(crm,engagement){
     blockers.push(
       "Application or lease history requires review"
     );
+  }
+
+  for(const collection of [
+    "lease-owner-drafts",
+    "lease-owner-draft-approvals"
+  ]){
+    const records=await completeList(
+      crm,collection
+    );
+
+    if(records.some(record=>
+      record.engagementId===engagement.id
+    )){
+      blockers.push(
+        "Lease document dependency requires review: "+
+        collection
+      );
+    }
   }
 
   return blockers;

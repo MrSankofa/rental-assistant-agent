@@ -70,7 +70,9 @@ async function reconcileTourReminders(
     throw Error("Reminder reconciliation exceeds safe page limit");
 
   const plans = planTourReminders(
-    engagements, bookings, {now:new Date(clock)}
+    engagements.filter(e=>!e.archivedAt),
+    bookings,
+    {now:new Date(clock)}
   );
 
   const eligible = new Map();
@@ -127,6 +129,7 @@ async function reconcileTourReminders(
     const engagement=currentEngagement?.value;
 
     if (!booking || !engagement ||
+        engagement.archivedAt ||
         booking.status !== "scheduled" ||
         booking.crmSyncStatus !== "completed" ||
         booking.engagementId !== plan.engagementId ||

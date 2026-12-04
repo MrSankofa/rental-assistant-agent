@@ -44,8 +44,23 @@ async function generateFollowupTasks(crm, { now = new Date(), scope = crm.scope 
       results.skipped++;
       continue;
     }
+    const currentEngagement=await crm.store.get(
+      "engagements",engagement.id
+    );
+
+    if(!currentEngagement ||
+       currentEngagement.value.archivedAt ||
+       currentEngagement.value.stage!==engagement.stage ||
+       currentEngagement.value.contactId!==engagement.contactId ||
+       currentEngagement.value.updatedAt!==engagement.updatedAt){
+      results.skipped++;
+      continue;
+    }
+
     const contactRow = await crm.store.get("contacts", engagement.contactId);
-    if (!contactRow || contactRow.value.consent?.recording !== true) {
+    if (!contactRow ||
+        contactRow.value.archivedAt ||
+        contactRow.value.consent?.recording !== true) {
       results.skipped++;
       continue;
     }

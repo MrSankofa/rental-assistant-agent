@@ -282,7 +282,9 @@ async function inspectDeletion(
   for(const collection of [
     "returnlinks",
     "prospectsessions",
-    "prospectconversations"
+    "prospectconversations",
+    "lease-owner-drafts",
+    "lease-owner-draft-approvals"
   ]){
     const records=await inventory(
       crm,collection
@@ -294,7 +296,7 @@ async function inspectDeletion(
       )
     )){
       block(
-        "Persistent prospect identity requires review: "+
+        "Protected prospect dependency requires review: "+
         collection
       );
     }

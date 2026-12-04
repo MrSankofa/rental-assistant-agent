@@ -26,6 +26,8 @@ async function issueReturnLink(store, { contactId, engagementId, email }, { cloc
   const contact = await store.get("contacts", contactId);
   const engagement = await store.get("engagements", engagementId);
   if (!contact || !engagement ||
+      contact.value.archivedAt ||
+      engagement.value.archivedAt ||
       contact.value.email?.toLowerCase() !== email.trim().toLowerCase() ||
       engagement.value.contactId !== contactId ||
       engagement.value.domain !== "rental") throw fail(404, "Identity not available");
@@ -50,6 +52,8 @@ async function exchangeReturnLink(store, raw, { clock = Date.now } = {}) {
   const contact = await store.get("contacts", row.value.contactId);
   const engagement = await store.get("engagements", row.value.engagementId);
   if (!contact || !engagement ||
+      contact.value.archivedAt ||
+      engagement.value.archivedAt ||
       engagement.value.contactId !== row.value.contactId ||
       engagement.value.domain !== "rental") throw fail(401, "Invalid or expired link");
 
@@ -80,7 +84,9 @@ async function getProspectContext(store, rawSession, { clock = Date.now } = {}) 
   const { contactId, engagementId } = sessionRow.value;
   const contact = await store.get("contacts", contactId);
   const engagement = await store.get("engagements", engagementId);
-  if (!contact || !engagement || engagement.value.contactId !== contactId ||
+  if (!contact || !engagement ||
+      contact.value.archivedAt ||
+      engagement.value.archivedAt || engagement.value.contactId !== contactId ||
       engagement.value.domain !== "rental") throw fail(403, "Session unavailable");
   // Explicit allowlist: never return confidential staff notes, screening data,
   // underlying CRM document, or any other prospect's records.
