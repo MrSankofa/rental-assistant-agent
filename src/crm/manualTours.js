@@ -1,0 +1,449 @@
+"use strict";
+
+const crypto=require("crypto");
+
+const {StoreConflict}=require("./storage");
+
+const {
+  isApprovedProperty
+}=require("./calendlyEventRegistry");
+
+const fail=(status,message)=>
+  Object.assign(Error(message),{status});
+
+const ACTIONS=new Set([
+  "schedule",
+  "reschedule",
+  "cancel",
+  "complete",
+  "no-show"
+]);
+
+const SOURCES=new Set([
+  "phone",
+  "facebook",
+  "zillow",
+  "email",
+  "sms",
+  "in-person",
+  "other"
+]);
+
+const SCHEDULABLE_STAGES=new Set([
+  "CONTACT_CAPTURED",
+  "TOUR_OFFERED",
+  "TOUR_CANCELLED",
+  "NO_SHOW"
+]);
+
+const OUTCOMES={
+  cancel:{
+    status:"cancelled",
+    stage:"TOUR_CANCELLED"
+  },
+  complete:{
+    status:"completed",
+    stage:"TOUR_COMPLETED"
+  },
+  "no-show":{
+    status:"no-show",
+    stage:"NO_SHOW"
+  }
+};
+
+const id=prefix=>
+  prefix+crypto.randomUUID().replace(/-/g,"");
+
+function authorize(crm,actor){
+  if(!crm?.store ||
+     typeof crm.store.commit!=="function" ||
+     !["rental-live","rental-staging"].includes(crm.scope)){
+    throw fail(503,"CRM unavailable");
+  }
+
+  if(typeof actor!=="string" ||
+     !/^staff:accounts\.google\.com:[0-9]{6,30}$/
+       .test(actor)){
+    throw fail(403,"Verified staff identity required");
+  }
+}
+
+function validateTime(input,now){
+  const pattern=
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+  if(typeof input.startsAt!=="string" ||
+     typeof input.endsAt!=="string" ||
+     !pattern.test(input.startsAt) ||
+     !pattern.test(input.endsAt)){
+    throw fail(400,"Explicit appointment times required");
+  }
+
+  const start=Date.parse(input.startsAt);
+  const end=Date.parse(input.endsAt);
+
+  if(!Number.isFinite(start) ||
+     !Number.isFinite(end) ||
+     start<now.getTime() ||
+     end<=start ||
+     end-start<5*60000 ||
+     end-start>4*60*60000){
+    throw fail(400,"Invalid appointment time or duration");
+  }
+
+  return {
+    startsAt:new Date(start).toISOString(),
+    endsAt:new Date(end).toISOString()
+  };
+}
+
+async function loadProspect(crm,engagementId){
+  if(!/^e_[a-f0-9]{40}$/.test(engagementId || "")){
+    throw fail(400,"Invalid engagement");
+  }
+
+  const row=await crm.store.get(
+    "engagements",engagementId
+  );
+
+  if(!row)throw fail(404,"Prospect not found");
+
+  const e=row.value;
+
+  const contact=await crm.store.get(
+    "contacts",e.contactId
+  );
+
+  if(e.id!==engagementId ||
+     e.domain!=="rental" ||
+     !isApprovedProperty(e.targetId) ||
+     e.archivedAt ||
+     (e.scope && e.scope!==crm.scope) ||
+     !contact ||
+     contact.value.id!==e.contactId ||
+     contact.value.archivedAt ||
+     (contact.value.scope &&
+       contact.value.scope!==crm.scope) ||
+     contact.value.consent?.recording!==true){
+    throw fail(409,"Prospect requires staff review");
+  }
+
+  return row;
+}
+
+async function listTours(crm,engagementId,{actor}={}){
+  authorize(crm,actor);
+
+  const row=await loadProspect(crm,engagementId);
+
+  // Do not silently operate on an incomplete booking list.
+  const records=await crm.store.list("bookings",501);
+
+  if(records.length>500){
+    throw fail(409,"Booking inventory requires pagination");
+  }
+
+  return {
+    engagementId,
+    stage:row.value.stage,
+    version:row.version,
+    bookings:records
+      .filter(b=>b.engagementId===engagementId)
+      .map(b=>({
+        id:b.id,
+        provider:b.provider,
+        source:b.source || b.provider,
+        propertyId:b.propertyId,
+        startsAt:b.startsAt,
+        endsAt:b.endsAt,
+        status:b.status,
+        crmSyncStatus:b.crmSyncStatus,
+        updatedAt:b.updatedAt
+      }))
+      .sort((a,b)=>
+        String(b.startsAt).localeCompare(
+          String(a.startsAt)
+        )
+      )
+  };
+}
+
+async function manageManualTour(
+  crm,engagementId,input,
+  {actor,now=new Date()}={}
+){
+  authorize(crm,actor);
+
+  if(!input ||
+     typeof input!=="object" ||
+     Array.isArray(input) ||
+     !ACTIONS.has(input.action) ||
+     input.confirmed!==true ||
+     typeof input.expectedVersion!=="string" ||
+     typeof input.requestId!=="string" ||
+     !/^[a-zA-Z0-9_-]{16,100}$/.test(input.requestId)){
+    throw fail(400,"Invalid confirmed tour operation");
+  }
+
+  const allowed=new Set([
+    "action","confirmed","expectedVersion",
+    "requestId","bookingId","startsAt",
+    "endsAt","source"
+  ]);
+
+  if(Object.keys(input).some(key=>!allowed.has(key))){
+    throw fail(400,"Unexpected tour operation field");
+  }
+
+  if(!(now instanceof Date) ||
+     !Number.isFinite(now.getTime())){
+    throw fail(400,"Invalid operation time");
+  }
+
+  const operationId="mt_"+crypto.createHash("sha256")
+    .update(crm.scope+"|"+engagementId+"|"+input.requestId)
+    .digest("hex").slice(0,40);
+
+  const fingerprint=crypto.createHash("sha256")
+    .update(JSON.stringify([
+      input.action,input.bookingId || null,
+      input.startsAt || null,input.endsAt || null,
+      input.source || null,input.expectedVersion,
+      actor
+    ]))
+    .digest("hex");
+
+  const previous=await crm.store.get(
+    "manualtouroperations",operationId
+  );
+
+  if(previous){
+    if(previous.value.fingerprint!==fingerprint){
+      throw fail(409,"Operation identifier already used");
+    }
+
+    return {
+      ...previous.value.result,
+      duplicate:true
+    };
+  }
+
+  const row=await loadProspect(crm,engagementId);
+  const engagement=row.value;
+
+  if(row.version!==input.expectedVersion){
+    throw fail(409,"Prospect changed; refresh and retry");
+  }
+
+  const timestamp=now.toISOString();
+
+  let booking;
+  let bookingWrite;
+  let nextStage=engagement.stage;
+  let previousBooking=null;
+
+  const records=await crm.store.list(
+    "bookings",501
+  );
+
+  if(records.length>500){
+    throw fail(409,"Booking inventory requires pagination");
+  }
+
+  const active=records.filter(b=>
+    b.engagementId===engagementId &&
+    ["scheduled","pending-review"].includes(b.status)
+  );
+
+  if(input.action==="schedule"){
+
+    if(!SCHEDULABLE_STAGES.has(engagement.stage) ||
+       active.length!==0){
+      throw fail(409,"Prospect already has a tour or requires review");
+    }
+
+    if(!SOURCES.has(input.source)){
+      throw fail(400,"Valid appointment source required");
+    }
+
+    const times=validateTime(input,now);
+
+    booking={
+      id:id("mb_"),
+      provider:"manual",
+      source:input.source,
+      propertyId:engagement.targetId,
+      engagementId,
+      ...times,
+      status:"scheduled",
+      crmSyncStatus:"completed",
+      createdAt:timestamp,
+      updatedAt:timestamp,
+      createdBy:actor,
+      updatedBy:actor
+    };
+
+    nextStage="TOUR_SCHEDULED";
+
+    bookingWrite={
+      operation:"create",
+      collection:"bookings",
+      id:booking.id,
+      value:booking
+    };
+
+  }else{
+
+    if(!/^mb_[a-f0-9]{32}$/.test(input.bookingId || "")){
+      throw fail(409,"Only manual bookings can be modified here");
+    }
+
+    const current=await crm.store.get(
+      "bookings",input.bookingId
+    );
+
+    if(!current ||
+       current.value.provider!=="manual" ||
+       current.value.engagementId!==engagementId ||
+       current.value.propertyId!==engagement.targetId ||
+       current.value.status!=="scheduled" ||
+       current.value.crmSyncStatus!=="completed" ||
+       engagement.stage!=="TOUR_SCHEDULED" ||
+       active.length!==1 ||
+       active[0].id!==input.bookingId){
+      throw fail(409,"Appointment requires staff review");
+    }
+
+    previousBooking=current.value;
+
+    booking={
+      ...current.value,
+      updatedAt:timestamp,
+      updatedBy:actor
+    };
+
+    if(input.action==="reschedule"){
+      Object.assign(
+        booking,validateTime(input,now)
+      );
+    }else{
+      if(["complete","no-show"].includes(input.action) &&
+         (!Number.isFinite(Date.parse(booking.endsAt)) ||
+          Date.parse(booking.endsAt)>now.getTime())){
+        throw fail(409,"Appointment has not ended");
+      }
+
+      const outcome=OUTCOMES[input.action];
+
+      booking.status=outcome.status;
+      nextStage=outcome.stage;
+    }
+
+    bookingWrite={
+      operation:"replace",
+      collection:"bookings",
+      id:booking.id,
+      expectedVersion:current.version,
+      value:booking
+    };
+  }
+
+  const result={
+    bookingId:booking.id,
+    engagementId,
+    stage:nextStage,
+    status:booking.status,
+    startsAt:booking.startsAt,
+    endsAt:booking.endsAt,
+    provider:"manual",
+    deliveryEnabled:false
+  };
+
+  const auditId=id("a_");
+
+  const audit={
+    id:auditId,
+    action:"manual-tour-"+input.action,
+    actor,
+    engagementId,
+    contactId:engagement.contactId,
+    bookingId:booking.id,
+    propertyId:engagement.targetId,
+    previousStage:engagement.stage,
+    nextStage,
+    previousBooking:previousBooking
+      ?{
+        status:previousBooking.status,
+        startsAt:previousBooking.startsAt,
+        endsAt:previousBooking.endsAt
+      }:null,
+    nextBooking:{
+      status:booking.status,
+      startsAt:booking.startsAt,
+      endsAt:booking.endsAt
+    },
+    createdAt:timestamp
+  };
+
+  const writes=[
+    bookingWrite,
+    {
+      operation:"replace",
+      collection:"engagements",
+      id:engagementId,
+      expectedVersion:row.version,
+      value:{
+        ...engagement,
+        stage:nextStage,
+        updatedAt:timestamp
+      }
+    },
+    {
+      operation:"create",
+      collection:"audits",
+      id:auditId,
+      value:audit
+    },
+    {
+      operation:"create",
+      collection:"manualtouroperations",
+      id:operationId,
+      value:{
+        id:operationId,
+        engagementId,
+        bookingId:booking.id,
+        fingerprint,
+        result,
+        createdAt:timestamp
+      }
+    }
+  ];
+
+  try{
+    await crm.store.commit(writes);
+  }catch(error){
+    if(error instanceof StoreConflict){
+      const replay=await crm.store.get(
+        "manualtouroperations",operationId
+      );
+
+      if(replay?.value.fingerprint===fingerprint){
+        return {
+          ...replay.value.result,
+          duplicate:true
+        };
+      }
+
+      throw fail(409,"Concurrent update; refresh and retry");
+    }
+
+    throw error;
+  }
+
+  return {...result,duplicate:false};
+}
+
+module.exports={
+  listTours,
+  manageManualTour
+};
