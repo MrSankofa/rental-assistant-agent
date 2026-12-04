@@ -239,3 +239,28 @@ test("archived inquiry cannot receive a personalized link",async()=>{
     {confirmed:true},{actor,env}
   )).rejects.toHaveProperty("status",409);
 });
+
+test("reusable templates reject private prospect links",async()=>{
+  const {crm}=await fixture();
+
+  await expect(saveCustomTemplate(crm,{
+    ...template,
+    message:
+      "https://rentals.altruisticdevelopment.com/#resume=fictional-private-token"
+  },{actor})).rejects.toHaveProperty(
+    "status",400
+  );
+});
+
+test("reusable templates accept personalized link placeholders",async()=>{
+  const {crm}=await fixture();
+
+  const result=await saveCustomTemplate(
+    crm,{
+      ...template,
+      message:"Continue your inquiry: {{prospectLink}}"
+    },{actor}
+  );
+
+  expect(result.saved).toBe(true);
+});

@@ -43,6 +43,14 @@ function validate(input){
     throw fail(400,"Invalid template");
   }
 
+  if(/#resume=/i.test(input.message) ||
+     /#resume=/i.test(input.title)){
+    throw fail(
+      400,
+      "Private prospect links cannot be saved in reusable templates"
+    );
+  }
+
   if(input.platform==="Airbnb" &&
      /https?:\/\/|www\.|@[a-z0-9.-]+\.[a-z]{2,}|\{\{prospectLink\}\}/i
        .test(input.message)){
