@@ -1,4 +1,5 @@
 "use strict";
+const {createGuardedTask}=require("./guardedTaskCreation");
 
 const { StoreConflict } = require("./storage");
 const { planTourReminders, POLICY_VERSION } =
@@ -158,8 +159,8 @@ async function reconcileTourReminders(
       createdAt:new Date(clock).toISOString()
     };
 
-    const inserted=await crm.store.create(
-      "tasks",task.id,task
+    const inserted=await createGuardedTask(
+      crm.store,task,currentEngagement
     );
 
     if (inserted) {

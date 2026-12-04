@@ -1,4 +1,5 @@
 "use strict";
+const {createGuardedTask}=require("./guardedTaskCreation");
 const crypto = require("crypto");
 const { routeFollowup } = require("./autonomyPolicy");
 
@@ -85,7 +86,9 @@ async function generateFollowupTasks(crm, { now = new Date(), scope = crm.scope 
       messagePurpose: "routine-rental-followup",
       automatedDelivery: false // Actual delivery remains disabled until integration is verified.
     };
-    const inserted = await crm.store.create("tasks", taskId, task);
+    const inserted=await createGuardedTask(
+      crm.store,task,currentEngagement
+    );
     if (inserted) {
       results.created++;
       await crm.audit("system", "followup-task-created", engagement.id, {

@@ -1,4 +1,5 @@
 "use strict";
+const {createGuardedTask}=require("./guardedTaskCreation");
 const crypto = require("crypto");
 const { StoreConflict } = require("./storage");
 const {resolvePublicContactId} =
@@ -326,7 +327,17 @@ class CRM {
  }
  async createTask(input,actor="staff") {
    const engagementId=requireText(input.engagementId,90);
-   const engagement=await this.history(engagementId);
+   const engagementRow=await this.store.get(
+     "engagements",engagementId
+   );
+
+   if(!engagementRow){
+     throw Object.assign(
+       new Error("Engagement not found"),{status:404}
+     );
+   }
+
+   const engagement=engagementRow.value;
 
    if(engagement.archivedAt){
      throw Object.assign(
@@ -339,7 +350,14 @@ class CRM {
    if(!Number.isFinite(Date.parse(dueAt))) throw Object.assign(new Error("Invalid due date"),{status:400});
    const task={id:id(),engagementId,summary:requireText(input.summary,200),dueAt,
      owner:requireText(input.owner,80),status:"pending-approval",approved:false,createdAt:new Date().toISOString()};
-   await this.store.create("tasks",task.id,task);
+   if(!await createGuardedTask(
+     this.store,task,engagementRow
+   )){
+     throw Object.assign(
+       new Error("Engagement changed; retry task creation"),
+       {status:409}
+     );
+   }
    await this.audit(actor,"task-created",engagementId,{taskId:task.id});
    return task;
  }
