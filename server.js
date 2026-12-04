@@ -7,6 +7,7 @@ const {enabled:leaseEnabled,makeWorkflow:makeLeaseWorkflow} = require("./src/crm
 const { verifyIapIdentity } = require("./src/http/iapIdentity");
 const {
   ownerProspectsEnabled,
+  manualToursEnabled,
   handleOwnerProspectRoute
 } = require("./src/http/ownerProspectRoutes");
 const { handleCalendlyWebhook } = require("./src/http/calendlyWebhookRoute");
@@ -319,6 +320,9 @@ const server = http.createServer(async (req, res) => {
           {deliveryMode:deliveryMode(process.env),workspace:liveStaffMode?"live":"staging",actionsEnabled:liveStaffMode&&actionsEnabled(process.env)});
         dashboard.ownerProspectsEnabled =
           ownerProspectsEnabled(process.env);
+
+        dashboard.manualToursEnabled =
+          manualToursEnabled(process.env);
 
         dashboard.rentalInventoryEnabled =
           inventoryRoutes.enabled(process.env,crm);

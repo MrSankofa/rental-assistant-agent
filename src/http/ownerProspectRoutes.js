@@ -9,6 +9,11 @@ const {createManualProspect} =
 const {editContact} =
   require("../crm/contactEditing");
 
+const {
+  listTours,
+  manageManualTour
+}=require("../crm/manualTours");
+
 const fail = (status,message) =>
   Object.assign(new Error(message),{status});
 
@@ -49,6 +54,11 @@ function ownerProspectsEnabled(env) {
     env.CRM_PRODUCTION_EMAIL_ENABLED !== "true" &&
     !env.FIRESTORE_EMULATOR_HOST
   );
+}
+
+function manualToursEnabled(env){
+  return ownerProspectsEnabled(env) &&
+    env.PHASE26_MANUAL_TOURS_ENABLED==="true";
 }
 
 function reply(res,status,value) {
@@ -162,7 +172,11 @@ async function handleOwnerProspectRoute({
     /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})$/
   );
 
-  if (!collection && !contactPath && !engagementPath) {
+  const tourPath=pathname.match(
+    /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/tours$/
+  );
+
+  if (!collection && !contactPath && !engagementPath && !tourPath) {
     return false;
   }
 
@@ -186,17 +200,26 @@ async function handleOwnerProspectRoute({
     return true;
   }
 
+  if(tourPath && !manualToursEnabled(env)){
+    reply(res,404,{error:"Not found"});
+    return true;
+  }
+
+  const tourReading=tourPath && req.method==="GET";
+  const tourWriting=tourPath && req.method==="POST";
+
   const creating = collection && req.method === "POST";
   const editing = contactPath && req.method === "POST";
   const reading = (contactPath || engagementPath) &&
     req.method === "GET";
 
-  if (!creating && !editing && !reading) {
+  if (!creating && !editing && !reading &&
+      !tourReading && !tourWriting) {
     reply(res,405,{error:"Method not allowed"});
     return true;
   }
 
-  if (creating || editing) {
+  if (creating || editing || tourWriting) {
     if (!env.PUBLIC_ORIGIN ||
         req.headers.origin !== env.PUBLIC_ORIGIN ||
         req.headers["sec-fetch-site"] === "cross-site") {
@@ -240,6 +263,40 @@ async function handleOwnerProspectRoute({
   }
 
   try {
+    if(tourReading || tourWriting){
+      const engagementId=tourPath[1];
+
+      const engagement=await crm.store.get(
+        "engagements",engagementId
+      );
+
+      if(!engagement ||
+         engagement.value.domain!=="rental" ||
+         engagement.value.archivedAt ||
+         (engagement.value.scope &&
+          engagement.value.scope!==expectedScope)){
+        throw fail(404,"Engagement unavailable");
+      }
+
+      // Reuse the existing live/staging contact guard.
+      await loadContact(
+        crm,engagement.value.contactId,live
+      );
+
+      const result=tourReading
+        ?await listTours(
+          crm,engagementId,{actor}
+        )
+        :await manageManualTour(
+          crm,engagementId,
+          await readBody(req),
+          {actor}
+        );
+
+      reply(res,200,result);
+      return true;
+    }
+
     if (creating) {
       const body = await readBody(req);
 
@@ -332,5 +389,6 @@ async function handleOwnerProspectRoute({
 
 module.exports = {
   ownerProspectsEnabled,
+  manualToursEnabled,
   handleOwnerProspectRoute
 };

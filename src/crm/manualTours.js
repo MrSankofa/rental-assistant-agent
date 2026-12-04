@@ -395,6 +395,29 @@ async function manageManualTour(
       value:{
         ...engagement,
         stage:nextStage,
+        history:[
+          ...(engagement.history || []),
+          ...(nextStage!==engagement.stage
+            ?[{
+              at:timestamp,
+              actor,
+              from:engagement.stage,
+              stage:nextStage,
+              evidence:"Staff-confirmed manual tour "+
+                input.action+"; booking "+booking.id
+            }]
+            :[])
+        ],
+        nextAction:nextStage==="TOUR_SCHEDULED"
+          ?"Attend scheduled tour"
+          :nextStage==="TOUR_COMPLETED"
+            ?"Review tour outcome and next steps"
+            :nextStage==="TOUR_CANCELLED" ||
+             nextStage==="NO_SHOW"
+              ?"Review whether to offer another tour"
+              :"",
+        nextActionOwner:"staff",
+        nextActionAt:timestamp,
         updatedAt:timestamp
       }
     },

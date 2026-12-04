@@ -427,6 +427,89 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
     </div>
   </details>
 
+  <details id="manualTourPanel" hidden>
+    <summary>Manage tours</summary>
+
+    <div class="staff-milestone-form"
+         style="max-width:700px;margin-top:16px">
+
+      <p class="muted">
+        Record appointments arranged outside Calendly.
+        This does not reserve a Calendly time or send
+        a confirmation message.
+      </p>
+
+      <label for="manualTourProspect">Select prospect</label>
+      <select id="manualTourProspect">
+        <option value="">Choose a prospect</option>
+      </select>
+
+      <p id="manualTourStage" class="muted"></p>
+
+      <div id="manualTourHistory"></div>
+
+      <form id="manualTourForm" hidden>
+        <label for="manualTourAction">Appointment action</label>
+
+        <select id="manualTourAction">
+          <option value="schedule">Schedule a tour</option>
+          <option value="reschedule">Reschedule manual tour</option>
+          <option value="cancel">Cancel manual tour</option>
+          <option value="complete">Mark tour completed</option>
+          <option value="no-show">Record no-show</option>
+        </select>
+
+        <div id="manualTourBookingFields" hidden>
+          <label for="manualTourBooking">Manual appointment</label>
+          <select id="manualTourBooking"></select>
+        </div>
+
+        <div id="manualTourTimeFields">
+          <label for="manualTourDate">Date</label>
+          <input id="manualTourDate" type="date">
+
+          <label for="manualTourTime">Time (Detroit / Eastern)</label>
+          <input id="manualTourTime" type="time">
+
+          <label for="manualTourDuration">Duration</label>
+          <select id="manualTourDuration">
+            <option value="15">15 minutes</option>
+            <option value="30" selected>30 minutes</option>
+            <option value="45">45 minutes</option>
+            <option value="60">60 minutes</option>
+          </select>
+        </div>
+
+        <div id="manualTourSourceFields">
+          <label for="manualTourSource">Arranged through</label>
+          <select id="manualTourSource">
+            <option value="phone">Phone call</option>
+            <option value="facebook">Facebook Marketplace</option>
+            <option value="zillow">Zillow</option>
+            <option value="email">Email</option>
+            <option value="sms">Text message</option>
+            <option value="in-person">In person</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+
+        <label>
+          <input type="checkbox"
+                 id="manualTourConfirmed" required>
+          I confirm this appointment or outcome
+          has been verified with the prospect.
+        </label>
+
+        <button type="submit" id="manualTourSave">
+          Save appointment
+        </button>
+      </form>
+
+      <p id="manualTourMessage"
+         role="status" aria-live="polite"></p>
+    </div>
+  </details>
+
   <p id="ownerProspectMessage"
      role="status" aria-live="polite"></p>
 </section>
@@ -556,6 +639,359 @@ const propertyName=id=>({
 function cell(row,text){const td=document.createElement("td");td.textContent=String(text??"");row.appendChild(td);return td;}
 async function json(url,options){const r=await fetch(url,{cache:"no-store",...options});const d=await r.json();if(!r.ok)throw Error(d.error||"Request failed");return d;}
 function message(text){q("message").textContent=text;}
+
+let manualTourState=null;
+let manualTourLoadSequence=0;
+let manualTourBusy=false;
+
+const manualTourStages=new Set([
+  "CONTACT_CAPTURED",
+  "TOUR_OFFERED",
+  "TOUR_CANCELLED",
+  "NO_SHOW"
+]);
+
+function manualTourMessage(text){
+  q("manualTourMessage").textContent=text;
+}
+
+function manualTourEndpoint(id){
+  return "/api/staff/prospects/by-engagement/"+
+    encodeURIComponent(id)+"/tours";
+}
+
+function manualTourFormat(value){
+  if(!value)return "Unknown time";
+
+  return new Intl.DateTimeFormat("en-US",{
+    timeZone:"America/Detroit",
+    dateStyle:"medium",
+    timeStyle:"short"
+  }).format(new Date(value))+" ET";
+}
+
+// Resolve a Detroit wall-clock time independently of
+// the browser's timezone. Reject ambiguous or missing
+// local times during daylight-saving transitions.
+function manualTourUtc(date,time){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+     !/^\d{2}:\d{2}$/.test(time)){
+    throw Error("Choose a valid date and time.");
+  }
+
+  const desired=date+"T"+time;
+
+  const base=Date.parse(desired+":00Z");
+
+  const format=new Intl.DateTimeFormat("en-CA",{
+    timeZone:"America/Detroit",
+    year:"numeric",month:"2-digit",day:"2-digit",
+    hour:"2-digit",minute:"2-digit",
+    hourCycle:"h23"
+  });
+
+  const matches=[];
+
+  for(const hours of [4,5]){
+    const candidate=new Date(
+      base+hours*60*60000
+    );
+
+    const parts=Object.fromEntries(
+      format.formatToParts(candidate)
+        .map(part=>[part.type,part.value])
+    );
+
+    const local=parts.year+"-"+parts.month+
+      "-"+parts.day+"T"+parts.hour+
+      ":"+parts.minute;
+
+    if(local===desired)matches.push(candidate);
+  }
+
+  if(matches.length!==1){
+    throw Error(
+      "This time is invalid or ambiguous in Detroit. "+
+      "Choose another time."
+    );
+  }
+
+  return matches[0];
+}
+
+function manualTourActionChanged(){
+  const action=q("manualTourAction").value;
+
+  q("manualTourBookingFields").hidden=
+    action==="schedule";
+
+  q("manualTourTimeFields").hidden=
+    !["schedule","reschedule"].includes(action);
+
+  q("manualTourSourceFields").hidden=
+    action!=="schedule";
+
+  q("manualTourConfirmed").checked=false;
+}
+
+function manualTourClear(){
+  manualTourLoadSequence++;
+  manualTourState=null;
+
+  q("manualTourForm").reset();
+  q("manualTourForm").hidden=true;
+  q("manualTourStage").textContent="";
+  q("manualTourHistory").replaceChildren();
+
+  manualTourMessage("");
+}
+
+function renderManualTours(data){
+  manualTourState=data;
+
+  q("manualTourStage").textContent=
+    "Current stage: "+data.stage;
+
+  const history=q("manualTourHistory");
+
+  history.replaceChildren();
+
+  if(!data.bookings.length){
+    const text=document.createElement("p");
+    text.textContent="No recorded appointments.";
+    history.appendChild(text);
+  }
+
+  for(const booking of data.bookings){
+    const text=document.createElement("p");
+
+    text.textContent=[
+      manualTourFormat(booking.startsAt),
+      booking.status,
+      booking.provider==="manual"
+        ?"Manual: "+booking.source
+        :"Calendly-managed"
+    ].join(" | ");
+
+    history.appendChild(text);
+  }
+
+  const active=data.bookings.filter(
+    b=>["scheduled","pending-review"]
+      .includes(b.status)
+  );
+
+  const manual=active.filter(
+    b=>b.provider==="manual" &&
+       b.status==="scheduled" &&
+       b.crmSyncStatus==="completed"
+  );
+
+  const bookingSelect=q("manualTourBooking");
+
+  bookingSelect.replaceChildren();
+
+  for(const booking of manual){
+    bookingSelect.add(new Option(
+      manualTourFormat(booking.startsAt),
+      booking.id
+    ));
+  }
+
+  const canSchedule=
+    manualTourStages.has(data.stage) &&
+    active.length===0;
+
+  const canModify=
+    data.stage==="TOUR_SCHEDULED" &&
+    manual.length===1 &&
+    active.length===1;
+
+  const actions=q("manualTourAction");
+
+  for(const option of actions.options){
+    option.disabled=option.value==="schedule"
+      ?!canSchedule
+      :!canModify;
+
+    if(["complete","no-show"].includes(option.value)){
+      option.disabled=option.disabled ||
+        !manual[0] ||
+        Date.parse(manual[0].endsAt)>Date.now();
+    }
+  }
+
+  q("manualTourForm").hidden=
+    !canSchedule && !canModify;
+
+  if(canSchedule){
+    actions.value="schedule";
+  }else if(canModify){
+    actions.value="reschedule";
+  }else if(active.some(b=>b.provider==="calendly")){
+    manualTourMessage(
+      "Manage this Calendly appointment in Calendly."
+    );
+  }else{
+    manualTourMessage(
+      "No manual appointment actions are available "+
+      "for the current stage."
+    );
+  }
+
+  manualTourActionChanged();
+}
+
+async function loadManualTours(){
+  manualTourClear();
+
+  const engagementId=q("manualTourProspect").value;
+
+  if(!engagementId)return;
+
+  const sequence=manualTourLoadSequence;
+
+  try{
+    const result=await json(
+      manualTourEndpoint(engagementId)
+    );
+
+    if(sequence!==manualTourLoadSequence ||
+       q("manualTourProspect").value!==engagementId){
+      return;
+    }
+
+    renderManualTours(result);
+
+  }catch(error){
+    if(sequence===manualTourLoadSequence){
+      manualTourMessage(error.message);
+    }
+  }
+}
+
+function manualTourAvailability(data){
+  const enabled=data.manualToursEnabled===true &&
+    data.ownerProspectsEnabled===true;
+
+  const panel=q("manualTourPanel");
+
+  panel.hidden=!enabled;
+
+  if(!enabled){
+    manualTourClear();
+    return;
+  }
+
+  const select=q("manualTourProspect");
+  const previous=select.value;
+
+  // Reuse the prospect selection already assembled by
+  // the existing owner dashboard.
+  const source=q("ownerEditSelection");
+
+  select.replaceChildren(
+    ...Array.from(source.options).map(
+      option=>option.cloneNode(true)
+    )
+  );
+
+  if(Array.from(select.options).some(
+    option=>option.value===previous
+  )){
+    select.value=previous;
+  }
+
+  manualTourClear();
+
+  if(select.value)loadManualTours();
+}
+
+q("manualTourProspect").addEventListener(
+  "change",loadManualTours
+);
+
+q("manualTourAction").addEventListener(
+  "change",manualTourActionChanged
+);
+
+q("manualTourForm").addEventListener(
+  "submit",async event=>{
+    event.preventDefault();
+
+    if(manualTourBusy || !manualTourState)return;
+
+    const engagementId=q("manualTourProspect").value;
+
+    if(engagementId!==manualTourState.engagementId)return;
+
+    const action=q("manualTourAction").value;
+
+    const body={
+      action,
+      expectedVersion:manualTourState.version,
+      requestId:crypto.randomUUID(),
+      confirmed:q("manualTourConfirmed").checked
+    };
+
+    try{
+      if(!body.confirmed){
+        throw Error("Confirm the appointment first.");
+      }
+
+      if(action!=="schedule"){
+        body.bookingId=q("manualTourBooking").value;
+      }
+
+      if(["schedule","reschedule"].includes(action)){
+        const start=manualTourUtc(
+          q("manualTourDate").value,
+          q("manualTourTime").value
+        );
+
+        body.startsAt=start.toISOString();
+
+        body.endsAt=new Date(
+          start.getTime()+
+          Number(q("manualTourDuration").value)*60000
+        ).toISOString();
+      }
+
+      if(action==="schedule"){
+        body.source=q("manualTourSource").value;
+      }
+
+      manualTourBusy=true;
+
+      q("manualTourSave").disabled=true;
+      q("manualTourProspect").disabled=true;
+
+      await json(manualTourEndpoint(engagementId),{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(body)
+      });
+
+      await loadManualTours();
+
+      manualTourMessage(
+        "Appointment saved. Refresh records "+
+        "to update the main CRM pipeline."
+      );
+
+    }catch(error){
+      manualTourMessage(
+        error.message+
+        " Refresh the prospect before retrying."
+      );
+    }finally{
+      manualTourBusy=false;
+
+      q("manualTourSave").disabled=false;
+      q("manualTourProspect").disabled=false;
+    }
+  }
+);
 
 let ownerContactSelection = null;
 let ownerProspectsAvailable = false;
@@ -840,6 +1276,7 @@ async function reload(){
  try{
   const data=await json("/api/staff/dashboard");
   ownerProspectAvailability(data);
+  manualTourAvailability(data);
   q("rentalInventorySection").hidden =
     data.rentalInventoryEnabled !== true;
   const pipeline=q("pipeline"),tasks=q("tasks");pipeline.replaceChildren();tasks.replaceChildren();
