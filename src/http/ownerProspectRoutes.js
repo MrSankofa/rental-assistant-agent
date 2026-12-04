@@ -25,6 +25,11 @@ const {
   editEngagement
 }=require("../crm/engagementEditing");
 
+const {
+  previewPersistentDeletion,
+  deletePersistentTestProspect
+}=require("../crm/persistentTestDeletion");
+
 const fail = (status,message) =>
   Object.assign(new Error(message),{status});
 
@@ -200,13 +205,17 @@ async function handleOwnerProspectRoute({
     /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/edit$/
   );
 
+  const deleteTestPath=pathname.match(
+    /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/delete-test$/
+  );
+
   const archiveList=
     pathname==="/api/staff/prospects/archived";
 
   if (!collection && !contactPath &&
       !engagementPath && !tourPath &&
       !archivePath && !archiveList &&
-      !editEngagementPath) {
+      !editEngagementPath && !deleteTestPath) {
     return false;
   }
 
@@ -253,6 +262,21 @@ async function handleOwnerProspectRoute({
   const engagementWriting=
     editEngagementPath && req.method==="POST";
 
+  if(deleteTestPath &&
+     (
+       !prospectArchiveEnabled(env) ||
+       env.PHASE26_TEST_DELETION_ENABLED!=="true"
+     )){
+    reply(res,404,{error:"Not found"});
+    return true;
+  }
+
+  const deleteReading=
+    deleteTestPath && req.method==="GET";
+
+  const deleteWriting=
+    deleteTestPath && req.method==="POST";
+
   const archiveReading=
     archivePath && req.method==="GET";
 
@@ -274,14 +298,15 @@ async function handleOwnerProspectRoute({
       !tourReading && !tourWriting &&
       !archiveReading && !archiveWriting &&
       !archiveListing &&
-      !engagementReading && !engagementWriting) {
+      !engagementReading && !engagementWriting &&
+      !deleteReading && !deleteWriting) {
     reply(res,405,{error:"Method not allowed"});
     return true;
   }
 
   if (creating || editing ||
       tourWriting || archiveWriting ||
-      engagementWriting) {
+      engagementWriting || deleteWriting) {
     if (!env.PUBLIC_ORIGIN ||
         req.headers.origin !== env.PUBLIC_ORIGIN ||
         req.headers["sec-fetch-site"] === "cross-site") {
@@ -325,6 +350,33 @@ async function handleOwnerProspectRoute({
   }
 
   try {
+    if(deleteReading || deleteWriting){
+      const id=deleteTestPath[1];
+
+      const row=await crm.store.get(
+        "engagements",id
+      );
+
+      if(!row){
+        throw fail(404,"Inquiry not found");
+      }
+
+      await loadContact(
+        crm,row.value.contactId,live
+      );
+
+      const result=deleteReading
+        ?await previewPersistentDeletion(
+          crm,id,{actor}
+        )
+        :await deletePersistentTestProspect(
+          crm,id,await readBody(req),{actor}
+        );
+
+      reply(res,200,result);
+      return true;
+    }
+
     if(engagementReading || engagementWriting){
       const id=editEngagementPath[1];
 

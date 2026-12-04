@@ -72,6 +72,27 @@ function stagingTestContact(contact){
   );
 }
 
+function productionTestContact(contact){
+  return Boolean(
+    contact.origin==="manual-staff" &&
+    (
+      /^Fictional\s+/i.test(contact.name || "") ||
+      /\btest\b/i.test(contact.name || "")
+    ) &&
+    contact.email &&
+    !contact.archivedAt &&
+    contact.staffRecording?.confirmed===true &&
+    /^staff:accounts\.google\.com:[0-9]{6,30}$/
+      .test(contact.staffRecording.actor || "") &&
+    Number.isFinite(
+      Date.parse(contact.staffRecording.at)
+    ) &&
+    contact.consent?.recording===false &&
+    contact.consent?.email===false &&
+    contact.consent?.sms===false
+  );
+}
+
 function fingerprint(value){
   return crypto
     .createHash("sha256")
@@ -88,7 +109,7 @@ function belongsTo(record,contactId,engagementId){
 }
 
 async function inspectDeletion(
-  crm,engagementId,{actor}={}
+  crm,engagementId,{actor,allowLiveTest=false}={}
 ){
   authorize(crm,actor);
 
@@ -168,8 +189,16 @@ async function inspectDeletion(
   // Production remains intentionally ineligible
   // until an explicit test registry is implemented.
   const verifiedTest=
-    crm.scope==="rental-staging" &&
-    stagingTestContact(contact);
+    (
+      crm.scope==="rental-staging" &&
+      stagingTestContact(contact)
+    ) ||
+    (
+      crm.scope==="rental-live" &&
+      allowLiveTest===true &&
+      productionTestContact(contact) &&
+      engagement.origin==="manual-staff"
+    );
 
   if(!verifiedTest){
     block("Verified test identity required");
@@ -347,5 +376,6 @@ async function inspectDeletion(
 
 module.exports={
   inspectDeletion,
-  stagingTestContact
+  stagingTestContact,
+  productionTestContact
 };

@@ -1325,6 +1325,88 @@ async function refreshArchivedProspects(){
       });
 
       article.appendChild(button);
+
+      const remove=document.createElement("button");
+
+      remove.type="button";
+      remove.textContent="Permanently delete test prospect";
+
+      remove.addEventListener("click",async()=>{
+        if(archiveBusy)return;
+
+        archiveBusy=true;
+        remove.disabled=true;
+
+        try{
+          const endpoint=
+            "/api/staff/prospects/by-engagement/"+
+            encodeURIComponent(record.engagementId)+
+            "/delete-test";
+
+          const preview=await json(endpoint);
+
+          if(!preview.executionEnabled){
+            archiveMessage(
+              preview.blockers.join("; ") ||
+              "Deletion unavailable."
+            );
+            return;
+          }
+
+          const inventory=Object.entries(
+            preview.counts
+          ).map(([key,value])=>
+            key+": "+value
+          ).join("\\n");
+
+          if(!window.confirm(
+            "I confirm this is my test prospect, "+
+            "not a genuine rental applicant.\\n\\n"+
+            "The following records will be permanently removed:\\n"+
+            inventory+
+            "\\n\\nAudit history is retained."
+          ))return;
+
+          const email=window.prompt(
+            "Type the test prospect's email to confirm."
+          );
+
+          if(email===null)return;
+
+          const confirmationText=window.prompt(
+            "Type DELETE TEST PROSPECT to continue."
+          );
+
+          if(confirmationText===null)return;
+
+          await json(endpoint,{
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({
+              confirmed:true,
+              testRecordConfirmed:true,
+              email,
+              confirmationText,
+              fingerprint:preview.fingerprint
+            })
+          });
+
+          await reload();
+
+          archiveMessage(
+            "Test prospect deleted. "+
+            "Its contact identity can be reused."
+          );
+
+        }catch(error){
+          archiveMessage(error.message);
+        }finally{
+          archiveBusy=false;
+          remove.disabled=false;
+        }
+      });
+
+      article.appendChild(remove);
       target.appendChild(article);
     }
 

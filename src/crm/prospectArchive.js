@@ -309,6 +309,12 @@ async function changeArchiveState(
 
   const archiving=input.action==="archive";
 
+  if(!archiving && e.supersededBy){
+    throw fail(
+      409,"Superseded property inquiry requires reconciliation"
+    );
+  }
+
   if(archiving===Boolean(e.archivedAt)){
     throw fail(
       409,
