@@ -241,6 +241,94 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
 <h2 id="overviewTitle">Rental pipeline overview</h2>
 <div id="overview" aria-live="polite"></div>
 </section>
+<section id="expandedPropertySection" hidden>
+
+  <h2>Additional Properties and Units</h2>
+
+  <p class="muted">
+    Create and maintain additional rental listings.
+    New catalog records remain internal drafts until
+    public listing and booking configuration are approved.
+  </p>
+
+  <div class="staff-milestone-form">
+
+    <label for="catalogSelect">Catalog record</label>
+    <select id="catalogSelect">
+      <option value="">Create new record</option>
+    </select>
+
+    <label for="catalogKind">Record type</label>
+    <select id="catalogKind">
+      <option value="property">Property</option>
+      <option value="unit">Room or unit</option>
+    </select>
+
+    <label for="catalogParent">Parent property (units only)</label>
+    <select id="catalogParent"></select>
+
+    <label for="catalogLabel">Display name</label>
+    <input id="catalogLabel" maxlength="100">
+
+    <label for="catalogAddress">Address</label>
+    <input id="catalogAddress" maxlength="250">
+
+    <label for="catalogDescription">Description</label>
+    <textarea id="catalogDescription"
+      maxlength="3000"></textarea>
+
+    <label for="catalogRent">Monthly rent ($)</label>
+    <input type="number" id="catalogRent"
+      min="0.01" step="0.01">
+
+    <label for="catalogAvailability">Move-in status</label>
+    <select id="catalogAvailability">
+      <option value="unknown">Not confirmed</option>
+      <option value="available">Available</option>
+      <option value="future">Future availability</option>
+      <option value="reserved">Reserved</option>
+      <option value="occupied">Occupied</option>
+      <option value="unavailable">Unavailable</option>
+    </select>
+
+    <label for="catalogDate">Earliest move-in</label>
+    <input type="date" id="catalogDate">
+
+    <label for="catalogListing">Zillow listing URL</label>
+    <input type="url" id="catalogListing">
+
+    <button type="button" id="catalogSave">
+      Save property or unit
+    </button>
+
+    <button type="button" id="catalogRefresh">
+      Refresh catalog
+    </button>
+
+    <p id="catalogStatus" role="status"></p>
+
+    <hr>
+
+    <h3>Assign prospect to room or unit</h3>
+
+    <select id="unitProspectSelect"></select>
+
+    <button type="button" id="unitLoad">
+      Load prospect
+    </button>
+
+    <select id="unitOfferingSelect"></select>
+
+    <button type="button" id="unitSave">
+      Save room preference
+    </button>
+
+    <p id="unitAssignmentStatus" role="status"></p>
+
+  </div>
+
+</section>
+
 <section id="rentalInventorySection" hidden>
   <h2>Property Management</h2>
   <p class="muted">
@@ -665,6 +753,97 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
      role="status" aria-live="polite"></p>
 </section>
 
+
+<section id="customCommunicationSection" hidden>
+
+  <h2>Custom templates and personalized links</h2>
+
+  <div class="communication-controls">
+
+    <label for="customTemplateSelect">Saved template</label>
+    <select id="customTemplateSelect">
+      <option value="">New template</option>
+    </select>
+
+    <label for="customTemplatePlatform">Platform</label>
+    <select id="customTemplatePlatform">
+      <option>Zillow</option>
+      <option>Facebook Marketplace</option>
+      <option>Furnished Finder</option>
+      <option>Craigslist</option>
+      <option>Airbnb</option>
+      <option>Email</option>
+      <option>SMS</option>
+      <option>Other</option>
+    </select>
+
+    <label for="customTemplateTitle">Template name</label>
+    <input id="customTemplateTitle" maxlength="100">
+
+    <label for="customTemplateBody">Message template</label>
+    <textarea id="customTemplateBody" maxlength="6000"
+      rows="6"></textarea>
+
+    <div class="toolbar">
+      <button type="button" id="customTemplateSave">
+        Save template
+      </button>
+      <button type="button" id="customTemplateDelete">
+        Delete template
+      </button>
+      <button type="button" id="customTemplateRefresh">
+        Refresh templates
+      </button>
+    </div>
+
+    <hr>
+
+    <div id="personalizedLinkControls" hidden>
+
+      <label for="personalizedProspectSelect">Prospect</label>
+      <select id="personalizedProspectSelect"></select>
+
+      <button type="button" id="personalizedLinkGenerate">
+        Generate personalized link
+      </button>
+
+      <p class="muted">
+        Private, single-use link. Expires after 48 hours.
+        Send only to the selected prospect.
+      </p>
+
+      <input id="personalizedLinkResult"
+        readonly autocomplete="off">
+
+      <button type="button" id="personalizedLinkInsert">
+        Insert link into response
+      </button>
+    </div>
+
+    <label for="customMessageDraft">Message to send</label>
+
+    <textarea id="customMessageDraft" rows="6"
+      maxlength="10000"></textarea>
+
+    <button type="button" id="customTemplateUse">
+      Use selected template
+    </button>
+
+    <label>
+      <input type="checkbox" id="customMessageConfirmed">
+      I verified the recipient, message and platform rules.
+    </label>
+
+    <button type="button" id="customMessageCopy">
+      Copy response
+    </button>
+
+    <p id="customCommunicationStatus"
+      role="status" aria-live="polite"></p>
+
+  </div>
+
+</section>
 
 <section id="communicationCenter">
   <h2>Communication Center</h2>
@@ -1701,6 +1880,444 @@ q("engagementEditForm").addEventListener(
   }
 );
 
+let fghAvailable=false;
+let fghBusy=false;
+let customTemplates=[];
+let catalogRecords=[];
+let catalogOfferings=[];
+let selectedUnitInquiry=null;
+
+function fghPost(path,body){
+  return json(path,{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(body)
+  });
+}
+
+function fghStatus(id,value){
+  q(id).textContent=value;
+}
+
+function fghOptions(id,items,placeholder){
+  const select=q(id);
+
+  select.replaceChildren(
+    new Option(placeholder,""),
+    ...items.map(item=>new Option(
+      item.label,item.id
+    ))
+  );
+}
+
+async function fghRun(statusId,operation){
+  if(!fghAvailable || fghBusy)return;
+
+  fghBusy=true;
+
+  try{
+    await operation();
+  }catch(error){
+    fghStatus(statusId,error.message);
+  }finally{
+    fghBusy=false;
+  }
+}
+
+function clearPrivateLink(){
+  q("personalizedLinkResult").value="";
+  q("customMessageDraft").value="";
+  q("customMessageConfirmed").checked=false;
+}
+
+function loadCustomTemplate(){
+  const row=customTemplates.find(
+    t=>t.id===q("customTemplateSelect").value
+  );
+
+  q("customTemplateTitle").value=row?.title || "";
+  q("customTemplateBody").value=row?.message || "";
+
+  if(row){
+    q("customTemplatePlatform").value=row.platform;
+  }
+
+  clearPrivateLink();
+}
+
+async function refreshCustomTemplates(){
+  const data=await json(
+    "/api/staff/prospects/templates"
+  );
+
+  customTemplates=data.templates;
+
+  fghOptions(
+    "customTemplateSelect",
+    customTemplates.map(t=>({
+      id:t.id,
+      label:t.platform+" | "+t.title
+    })),
+    "New template"
+  );
+
+  loadCustomTemplate();
+}
+
+q("customTemplateSelect").addEventListener(
+  "change",loadCustomTemplate
+);
+
+q("customTemplateRefresh").onclick=()=>
+  fghRun("customCommunicationStatus",
+    refreshCustomTemplates);
+
+q("customTemplateSave").onclick=()=>
+  fghRun("customCommunicationStatus",async()=>{
+    const selected=customTemplates.find(
+      t=>t.id===q("customTemplateSelect").value
+    );
+
+    const message=q("customTemplateBody").value;
+
+    if(/#resume=/i.test(message)){
+      throw Error(
+        "Do not save private prospect links in reusable templates."
+      );
+    }
+
+    if(!confirm("Save this reusable message template?"))return;
+
+    await fghPost(
+      "/api/staff/prospects/templates",{
+        action:selected?"update":"create",
+        ...(selected?{
+          id:selected.id,
+          expectedVersion:selected.version
+        }:{}),
+        platform:q("customTemplatePlatform").value,
+        title:q("customTemplateTitle").value,
+        message,
+        confirmed:true
+      }
+    );
+
+    await refreshCustomTemplates();
+
+    fghStatus("customCommunicationStatus",
+      "Template saved.");
+  });
+
+q("customTemplateDelete").onclick=()=>
+  fghRun("customCommunicationStatus",async()=>{
+    const row=customTemplates.find(
+      t=>t.id===q("customTemplateSelect").value
+    );
+
+    if(!row)throw Error("Choose a saved template.");
+
+    if(!confirm("Delete template: "+row.title+"?"))return;
+
+    await fghPost(
+      "/api/staff/prospects/templates",{
+        action:"delete",
+        id:row.id,
+        expectedVersion:row.version,
+        confirmed:true
+      }
+    );
+
+    await refreshCustomTemplates();
+
+    fghStatus("customCommunicationStatus",
+      "Template deleted.");
+  });
+
+q("customTemplateUse").onclick=()=>{
+  q("customMessageDraft").value=
+    q("customTemplateBody").value;
+
+  q("customMessageConfirmed").checked=false;
+};
+
+q("personalizedProspectSelect").onchange=
+  clearPrivateLink;
+
+q("customTemplatePlatform").onchange=
+  clearPrivateLink;
+
+q("personalizedLinkGenerate").onclick=()=>
+  fghRun("customCommunicationStatus",async()=>{
+    const id=q("personalizedProspectSelect").value;
+
+    clearPrivateLink();
+
+    if(!id)throw Error("Select a prospect.");
+
+    if(q("customTemplatePlatform").value==="Airbnb"){
+      throw Error("Keep Airbnb bookings on Airbnb.");
+    }
+
+    if(!confirm(
+      "Generate a private link for the selected prospect?"
+    ))return;
+
+    const result=await fghPost(
+      "/api/staff/prospects/by-engagement/"+
+      encodeURIComponent(id)+"/personalized-link",
+      {confirmed:true}
+    );
+
+    if(q("personalizedProspectSelect").value!==id){
+      return;
+    }
+
+    q("personalizedLinkResult").value=result.url;
+
+    fghStatus("customCommunicationStatus",
+      "Link generated. Expires "+stamp(result.expiresAt));
+  });
+
+q("personalizedLinkInsert").onclick=()=>{
+  const link=q("personalizedLinkResult").value;
+
+  if(!link ||
+     q("customTemplatePlatform").value==="Airbnb"){
+    return;
+  }
+
+  const draft=q("customMessageDraft");
+
+  const base=draft.value || q("customTemplateBody").value;
+
+  draft.value=base.includes("{{prospectLink}}")
+    ?base.replaceAll("{{prospectLink}}",link)
+    :base+"\n\n"+link;
+
+  q("customMessageConfirmed").checked=false;
+};
+
+q("customMessageDraft").oninput=()=>{
+  q("customMessageConfirmed").checked=false;
+};
+
+q("customMessageCopy").onclick=()=>
+  fghRun("customCommunicationStatus",async()=>{
+    const value=q("customMessageDraft").value;
+
+    if(!value.trim() ||
+       !q("customMessageConfirmed").checked){
+      throw Error("Review and confirm the response first.");
+    }
+
+    if(value.includes("{{prospectLink}}")){
+      throw Error("Insert the personalized link first.");
+    }
+
+    if(q("customTemplatePlatform").value==="Airbnb" &&
+       /https?:\/\/|www\.|@[a-z0-9.-]+\.[a-z]{2,}/i.test(value)){
+      throw Error("Remove external handoff information.");
+    }
+
+    try{
+      await navigator.clipboard.writeText(value);
+
+      fghStatus("customCommunicationStatus",
+        "Response copied. No message was sent.");
+    }catch{
+      q("customMessageDraft").select();
+
+      fghStatus("customCommunicationStatus",
+        "Press Command+C or Ctrl+C to copy.");
+    }
+  });
+
+function loadCatalogSelection(){
+  const row=catalogRecords.find(
+    r=>r.id===q("catalogSelect").value
+  );
+
+  q("catalogKind").value=row?.kind || "property";
+  q("catalogParent").value=row?.parentId || "";
+  q("catalogLabel").value=row?.label || "";
+  q("catalogAddress").value=row?.address || "";
+  q("catalogDescription").value=row?.description || "";
+  q("catalogRent").value=row?.rentCents
+    ?String(row.rentCents/100):"";
+  q("catalogAvailability").value=
+    row?.moveInStatus || "unknown";
+  q("catalogDate").value=row?.availableFrom || "";
+  q("catalogListing").value=row?.listingUrl || "";
+}
+
+async function refreshCatalog(){
+  const data=await json(
+    "/api/staff/prospects/property-catalog"
+  );
+
+  catalogRecords=data.records;
+  catalogOfferings=data.existingOfferings;
+
+  fghOptions("catalogSelect",
+    catalogRecords.map(r=>({
+      id:r.id,
+      label:r.kind+": "+r.label+" (draft)"
+    })),
+    "Create new record"
+  );
+
+  fghOptions("catalogParent",[
+    {id:"virginia",label:"Detroit"},
+    {id:"ziegler",label:"Dearborn Heights"},
+    ...catalogRecords.filter(
+      r=>r.kind==="property"
+    ).map(r=>({id:r.id,label:r.label}))
+  ],"Select parent");
+
+  loadCatalogSelection();
+}
+
+q("catalogSelect").onchange=loadCatalogSelection;
+
+q("catalogRefresh").onclick=()=>
+  fghRun("catalogStatus",refreshCatalog);
+
+q("catalogSave").onclick=()=>
+  fghRun("catalogStatus",async()=>{
+    const row=catalogRecords.find(
+      r=>r.id===q("catalogSelect").value
+    );
+
+    if(!confirm("Save this internal rental catalog record?"))return;
+
+    await fghPost(
+      "/api/staff/prospects/property-catalog",{
+        action:row?"update":"create",
+        ...(row?{
+          id:row.id,
+          expectedVersion:row.version
+        }:{}),
+        kind:q("catalogKind").value,
+        parentId:q("catalogParent").value || null,
+        label:q("catalogLabel").value,
+        address:q("catalogAddress").value,
+        description:q("catalogDescription").value,
+        rentCents:q("catalogRent").value
+          ?Math.round(Number(q("catalogRent").value)*100)
+          :null,
+        availableFrom:q("catalogDate").value || null,
+        moveInStatus:q("catalogAvailability").value,
+        listingUrl:q("catalogListing").value || null,
+        confirmed:true
+      }
+    );
+
+    await refreshCatalog();
+
+    fghStatus("catalogStatus",
+      "Saved as an internal property catalog record.");
+  });
+
+q("unitProspectSelect").onchange=()=>{
+  selectedUnitInquiry=null;
+
+  fghOptions("unitOfferingSelect",[],"Not assigned");
+};
+
+q("unitLoad").onclick=()=>
+  fghRun("unitAssignmentStatus",async()=>{
+    selectedUnitInquiry=null;
+
+    const id=q("unitProspectSelect").value;
+
+    if(!id)throw Error("Select a prospect.");
+
+    const record=await json(
+      "/api/staff/prospects/by-engagement/"+
+      encodeURIComponent(id)+"/unit"
+    );
+
+    if(q("unitProspectSelect").value!==id)return;
+
+    selectedUnitInquiry=record;
+
+    fghOptions(
+      "unitOfferingSelect",
+      catalogOfferings.filter(
+        r=>r.propertyId===record.propertyId
+      ).map(r=>({
+        id:r.offeringId,
+        label:r.label
+      })),
+      "Not assigned"
+    );
+
+    q("unitOfferingSelect").value=
+      record.requestedOfferingId || "";
+
+    fghStatus("unitAssignmentStatus","Inquiry loaded.");
+  });
+
+q("unitSave").onclick=()=>
+  fghRun("unitAssignmentStatus",async()=>{
+    const record=selectedUnitInquiry;
+
+    if(!record ||
+       record.engagementId!==q("unitProspectSelect").value){
+      throw Error("Load the inquiry first.");
+    }
+
+    if(!confirm("Save this prospect's room preference?"))return;
+
+    await fghPost(
+      "/api/staff/prospects/by-engagement/"+
+      encodeURIComponent(record.engagementId)+"/unit",{
+        offeringId:q("unitOfferingSelect").value || null,
+        expectedVersion:record.version,
+        confirmed:true
+      }
+    );
+
+    selectedUnitInquiry=null;
+
+    fghStatus("unitAssignmentStatus",
+      "Room preference saved. No reservation was made.");
+  });
+
+function combinedFGHAvailability(data){
+  fghAvailable=data.combinedFGHEnabled===true;
+
+  q("customCommunicationSection").hidden=!fghAvailable;
+  q("expandedPropertySection").hidden=!fghAvailable;
+
+  q("personalizedLinkControls").hidden=
+    data.personalizedLinksEnabled!==true;
+
+  clearPrivateLink();
+
+  selectedUnitInquiry=null;
+
+  if(!fghAvailable)return;
+
+  for(const id of [
+    "personalizedProspectSelect",
+    "unitProspectSelect"
+  ]){
+    q(id).replaceChildren(
+      ...Array.from(
+        q("ownerEditSelection").options
+      ).map(option=>option.cloneNode(true))
+    );
+  }
+
+  Promise.all([
+    refreshCustomTemplates(),
+    refreshCatalog()
+  ]).catch(error=>{
+    fghStatus("catalogStatus",error.message);
+  });
+}
+
 let ownerContactSelection = null;
 let ownerProspectsAvailable = false;
 let ownerProspectsLive = false;
@@ -1999,6 +2616,7 @@ async function reload(){
   manualTourAvailability(data);
   archiveAvailability(data);
   engagementEditAvailability(data);
+  combinedFGHAvailability(data);
   q("rentalInventorySection").hidden =
     data.rentalInventoryEnabled !== true;
   const pipeline=q("pipeline"),tasks=q("tasks");pipeline.replaceChildren();tasks.replaceChildren();

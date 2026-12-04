@@ -38,7 +38,38 @@ async function issueReturnLink(store, { contactId, engagementId, email }, { cloc
     identityEpoch: contact.value.identityEpoch || null,
     createdAt: iso(issuedAt),
     expiresAt: iso(issuedAt + LINK_TTL_MS), consumedAt: null };
-  if (!await store.create("returnlinks", id, record)) throw fail(409, "Link conflict");
+  try {
+    await store.commit([
+      {
+        operation:"replace",
+        collection:"contacts",
+        id:contactId,
+        expectedVersion:contact.version,
+        value:contact.value
+      },
+      {
+        operation:"replace",
+        collection:"engagements",
+        id:engagementId,
+        expectedVersion:engagement.version,
+        value:{
+          ...engagement.value,
+          dependencyRevision:
+            crypto.randomBytes(16).toString("hex")
+        }
+      },
+      {
+        operation:"create",
+        collection:"returnlinks",
+        id,
+        value:record
+      }
+    ]);
+  } catch(error) {
+    if(error instanceof StoreConflict)
+      throw fail(409,"Prospect changed; generate a new link");
+    throw error;
+  }
   return { token: raw, expiresAt: record.expiresAt };
 }
 
@@ -61,21 +92,59 @@ async function exchangeReturnLink(store, raw, { clock = Date.now } = {}) {
       engagement.value.contactId !== row.value.contactId ||
       engagement.value.domain !== "rental") throw fail(401, "Invalid or expired link");
 
-  try {
-    await store.replace("returnlinks", id,
-      { ...row.value, consumedAt: iso(current) }, row.version);
-  } catch (error) {
-    if (error instanceof StoreConflict) throw fail(401, "Invalid or expired link");
-    throw error;
-  }
   const rawSession = token();
   const sessionId = "ps_" + digest(rawSession);
   const expiresAt = iso(current + SESSION_TTL_MS);
-  await store.create("prospectsessions", sessionId,
-    { id: sessionId, contactId: row.value.contactId,
-      engagementId: row.value.engagementId,
-      identityEpoch: row.value.identityEpoch || null,
-      expiresAt, revokedAt: null });
+
+  try {
+    await store.commit([
+      {
+        operation:"replace",
+        collection:"contacts",
+        id:row.value.contactId,
+        expectedVersion:contact.version,
+        value:contact.value
+      },
+      {
+        operation:"replace",
+        collection:"engagements",
+        id:row.value.engagementId,
+        expectedVersion:engagement.version,
+        value:{
+          ...engagement.value,
+          dependencyRevision:
+            crypto.randomBytes(16).toString("hex")
+        }
+      },
+      {
+        operation:"replace",
+        collection:"returnlinks",
+        id,
+        expectedVersion:row.version,
+        value:{
+          ...row.value,
+          consumedAt:iso(current)
+        }
+      },
+      {
+        operation:"create",
+        collection:"prospectsessions",
+        id:sessionId,
+        value:{
+          id:sessionId,
+          contactId:row.value.contactId,
+          engagementId:row.value.engagementId,
+          identityEpoch:row.value.identityEpoch || null,
+          expiresAt,
+          revokedAt:null
+        }
+      }
+    ]);
+  } catch(error) {
+    if(error instanceof StoreConflict)
+      throw fail(401,"Invalid or expired link");
+    throw error;
+  }
   return { sessionToken: rawSession, expiresAt };
 }
 

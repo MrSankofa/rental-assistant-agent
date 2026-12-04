@@ -30,6 +30,22 @@ const {
   deletePersistentTestProspect
 }=require("../crm/persistentTestDeletion");
 
+const {
+  listCustomTemplates,
+  saveCustomTemplate,
+  deleteCustomTemplate
+}=require("../crm/customCommunicationTemplates");
+
+const {
+  createStaffProspectLink
+}=require("../crm/staffProspectLinks");
+
+const {
+  listCatalog,
+  saveCatalogRecord,
+  assignProspectUnit
+}=require("../crm/ownerPropertyCatalog");
+
 const fail = (status,message) =>
   Object.assign(new Error(message),{status});
 
@@ -209,15 +225,46 @@ async function handleOwnerProspectRoute({
     /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/delete-test$/
   );
 
+  const templatesPath=
+    pathname==="/api/staff/prospects/templates";
+
+  const catalogPath=
+    pathname==="/api/staff/prospects/property-catalog";
+
+  const personalizedPath=pathname.match(
+    /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/personalized-link$/
+  );
+
+  const unitPath=pathname.match(
+    /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/unit$/
+  );
+
+  const combinedPath=templatesPath ||
+    catalogPath || personalizedPath || unitPath;
+
   const archiveList=
     pathname==="/api/staff/prospects/archived";
 
   if (!collection && !contactPath &&
       !engagementPath && !tourPath &&
       !archivePath && !archiveList &&
-      !editEngagementPath && !deleteTestPath) {
+      !editEngagementPath && !deleteTestPath &&
+      !combinedPath) {
     return false;
   }
+
+  if(combinedPath &&
+     env.PHASE26_FGH_ENABLED!=="true"){
+    reply(res,404,{error:"Not found"});
+    return true;
+  }
+
+  const combinedReading=
+    (templatesPath || catalogPath || unitPath) &&
+    req.method==="GET";
+
+  const combinedWriting=
+    combinedPath && req.method==="POST";
 
   const live = liveOwnerProspectsEnabled(env);
 
@@ -299,14 +346,16 @@ async function handleOwnerProspectRoute({
       !archiveReading && !archiveWriting &&
       !archiveListing &&
       !engagementReading && !engagementWriting &&
-      !deleteReading && !deleteWriting) {
+      !deleteReading && !deleteWriting &&
+      !combinedReading && !combinedWriting) {
     reply(res,405,{error:"Method not allowed"});
     return true;
   }
 
   if (creating || editing ||
       tourWriting || archiveWriting ||
-      engagementWriting || deleteWriting) {
+      engagementWriting || deleteWriting ||
+      combinedWriting) {
     if (!env.PUBLIC_ORIGIN ||
         req.headers.origin !== env.PUBLIC_ORIGIN ||
         req.headers["sec-fetch-site"] === "cross-site") {
@@ -350,6 +399,77 @@ async function handleOwnerProspectRoute({
   }
 
   try {
+    if(combinedPath){
+      let result;
+
+      if(templatesPath){
+        if(combinedReading){
+          result={
+            templates:await listCustomTemplates(
+              crm,{actor}
+            )
+          };
+        }else{
+          const body=await readBody(req);
+
+          result=body.action==="delete"
+            ?await deleteCustomTemplate(
+              crm,body,{actor}
+            )
+            :await saveCustomTemplate(
+              crm,body,{actor}
+            );
+        }
+
+      }else if(catalogPath){
+        result=combinedReading
+          ?await listCatalog(crm,{actor})
+          :await saveCatalogRecord(
+            crm,await readBody(req),{actor}
+          );
+
+      }else{
+        const id=(personalizedPath || unitPath)[1];
+
+        const row=await crm.store.get(
+          "engagements",id
+        );
+
+        if(!row ||
+           row.value.archivedAt ||
+           row.value.domain!=="rental" ||
+           (row.value.scope &&
+            row.value.scope!==expectedScope)){
+          throw fail(404,"Inquiry unavailable");
+        }
+
+        await loadContact(
+          crm,row.value.contactId,live
+        );
+
+        if(personalizedPath){
+          result=await createStaffProspectLink(
+            crm,id,await readBody(req),{actor,env}
+          );
+        }else if(combinedReading){
+          result={
+            engagementId:id,
+            propertyId:row.value.targetId,
+            requestedOfferingId:
+              row.value.requestedOfferingId || null,
+            version:row.version
+          };
+        }else{
+          result=await assignProspectUnit(
+            crm,id,await readBody(req),{actor}
+          );
+        }
+      }
+
+      reply(res,200,result);
+      return true;
+    }
+
     if(deleteReading || deleteWriting){
       const id=deleteTestPath[1];
 

@@ -332,6 +332,14 @@ const server = http.createServer(async (req, res) => {
           dashboard.ownerProspectsEnabled===true &&
           process.env.PHASE26_FULL_CONTACT_EDIT_ENABLED==="true";
 
+        dashboard.combinedFGHEnabled =
+          dashboard.ownerProspectsEnabled===true &&
+          process.env.PHASE26_FGH_ENABLED==="true";
+
+        dashboard.personalizedLinksEnabled =
+          dashboard.combinedFGHEnabled &&
+          process.env.PHASE26_PERSONALIZED_LINKS_ENABLED==="true";
+
         dashboard.rentalInventoryEnabled =
           inventoryRoutes.enabled(process.env,crm);
         dashboard.leaseOwnerWorkflowEnabled = leaseWorkflowEnabled;
