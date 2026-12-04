@@ -1480,6 +1480,12 @@ async function refreshArchivedProspects(){
       article.appendChild(heading);
 
       archiveParagraph(
+        article,
+        record.email || record.phone ||
+          "No recorded contact method"
+      );
+
+      archiveParagraph(
         article,"Stage: "+record.stage
       );
 
@@ -1490,6 +1496,16 @@ async function refreshArchivedProspects(){
       archiveParagraph(
         article,"Reason: "+record.archiveReason
       );
+
+      if(record.superseded){
+        archiveParagraph(
+          article,
+          "Corrected property inquiry. Historical record retained."
+        );
+
+        target.appendChild(article);
+        continue;
+      }
 
       const button=document.createElement("button");
 
@@ -1553,14 +1569,18 @@ async function refreshArchivedProspects(){
             "\\n\\nAudit history is retained."
           ))return;
 
-          const email=window.prompt(
-            "Type the prospect's email to confirm."
-          );
+          const email=preview.email;
 
-          if(email===null)return;
+          if(!email){
+            archiveMessage(
+              "This prospect has no email. Identity reconciliation is required."
+            );
+            return;
+          }
 
           const confirmationText=window.prompt(
-            "Type DELETE PROSPECT to continue."
+            "Permanently delete "+record.name+
+            " ("+email+")? Type DELETE PROSPECT to continue."
           );
 
           if(confirmationText===null)return;

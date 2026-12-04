@@ -105,7 +105,19 @@ test("incorrect email blocks deletion",async()=>{
     await f.preview(),{
       email:"incorrect@example.test"
     }
-  )).rejects.toHaveProperty("status",409);
+  )).rejects.toMatchObject({
+    status:400,
+    message:
+      "The confirmation email does not match the selected prospect"
+  });
+
+  expect(await f.crm.store.get(
+    "contacts",f.lead.contactId
+  )).not.toBeNull();
+
+  expect(await f.crm.store.get(
+    "engagements",f.lead.engagementId
+  )).not.toBeNull();
 });
 
 test("explicit permanent deletion attestation is required",async()=>{

@@ -58,7 +58,13 @@ async function matchedEngagement(crm, event) {
     return null;
   }
 
-  return engagement;
+  return {
+    ...engagement,
+    engagementVersion:row.version,
+    contactVersion:contactRow.version,
+    engagementValue:engagement,
+    contactValue:contactRow.value
+  };
 }
 
 // TRUST BOUNDARY: only invoke this from trusted internal code.
@@ -413,10 +419,68 @@ async function processBooking(crm, event) {
     updatedAt: now
   };
 
-  const inserted = await crm.store.create("bookings", id, record);
-  if (!inserted) return { status: "duplicate" };
+  if (!match) {
+    const inserted=await crm.store.create(
+      "bookings",id,record
+    );
 
-  if (!match) return { status: "pending-review" };
+    return {
+      status:inserted?"pending-review":"duplicate"
+    };
+  }
+
+  // Coordinate the initial booking write with archive,
+  // deletion and concurrent contact identity changes.
+  try {
+    await crm.store.commit([
+      {
+        operation:"replace",
+        collection:"contacts",
+        id:match.contactId,
+        expectedVersion:match.contactVersion,
+        value:match.contactValue
+      },
+      {
+        operation:"replace",
+        collection:"engagements",
+        id:match.id,
+        expectedVersion:match.engagementVersion,
+        value:{
+          ...match.engagementValue,
+          dependencyRevision:
+            crypto.randomBytes(16).toString("hex")
+        }
+      },
+      {
+        operation:"create",
+        collection:"bookings",
+        id,
+        value:record
+      }
+    ]);
+  }catch(error){
+    if(!(error instanceof StoreConflict))throw error;
+
+    if(await crm.store.get("bookings",id)){
+      return {status:"duplicate"};
+    }
+
+    // Preserve the external appointment for review,
+    // without attaching it to a stale prospect identity.
+    const inserted=await crm.store.create(
+      "bookings",id,{
+        ...record,
+        engagementId:null,
+        status:"pending-review",
+        crmSyncStatus:"requires-review",
+        reviewReason:"prospect-changed-during-booking"
+      }
+    );
+
+    return {
+      status:inserted?"pending-review":"duplicate"
+    };
+  }
 
   try {
     await crm.transition(

@@ -298,19 +298,23 @@ describe.each(["virginia","ziegler"])(
       const paused=deferred();
       const resume=deferred();
 
-      const originalCreate=
-        f.crm.store.create.bind(f.crm.store);
+      const originalCommit=
+        f.crm.store.commit.bind(f.crm.store);
 
       let intercepted=false;
 
-      f.crm.store.create=async(...args)=>{
-        if(args[0]==="bookings" && !intercepted){
+      f.crm.store.commit=async writes=>{
+        if(!intercepted && writes.some(
+          w=>w.operation==="create" &&
+             w.collection==="bookings" &&
+             w.value?.provider==="calendly"
+        )){
           intercepted=true;
           paused.resolve();
           await resume.promise;
         }
 
-        return originalCreate(...args);
+        return originalCommit(writes);
       };
 
       const calendar=processBooking(
@@ -335,7 +339,7 @@ describe.each(["virginia","ziegler"])(
       expect(outcome.error).toBeUndefined();
 
       expect(outcome.value.status)
-        .toBe("requires-review");
+        .toBe("pending-review");
 
       const e=await f.crm.history(f.engagementId);
 
@@ -359,7 +363,8 @@ describe.each(["virginia","ziegler"])(
       expect(competing).toMatchObject({
         status:"pending-review",
         crmSyncStatus:"requires-review",
-        reviewReason:"competing-tour-ownership"
+        reviewReason:"prospect-changed-during-booking",
+        engagementId:null
       });
     });
 

@@ -124,12 +124,19 @@ async function deletePersistentTestProspect(
     );
   }
 
-  if(preview.fingerprint!==input.fingerprint ||
-     preview.email.toLowerCase()!==
+  if(typeof preview.email!=="string" ||
+     preview.email.trim().toLowerCase()!==
        input.email.trim().toLowerCase()){
     throw fail(
+      400,
+      "The confirmation email does not match the selected prospect"
+    );
+  }
+
+  if(preview.fingerprint!==input.fingerprint){
+    throw fail(
       409,
-      "Identity or inventory changed; inspect again"
+      "Prospect records changed after inspection. Refresh and retry deletion."
     );
   }
 

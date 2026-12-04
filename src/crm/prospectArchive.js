@@ -254,6 +254,9 @@ async function listArchivedProspects(
     results.push({
       engagementId:e.id,
       name:contact.value.name,
+      email:contact.value.email || null,
+      phone:contact.value.phone || null,
+      superseded:Boolean(row.value.supersededBy),
       propertyId:row.value.targetId,
       stage:row.value.stage,
       archivedAt:row.value.archivedAt,
