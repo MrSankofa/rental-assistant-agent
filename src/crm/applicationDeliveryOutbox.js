@@ -39,6 +39,8 @@ function eligible(task,{booking,engagement,contact},now){
     booking.engagementId!==task.engagementId || booking.startsAt!==task.scheduledStart ||
     !Number.isFinite(Date.parse(booking.endsAt)) || Date.parse(booking.endsAt)>at)
   return "booking-changed";
+ if(engagement?.archivedAt || contact?.archivedAt)
+  return "archived-prospect";
  if(!engagement || engagement.id!==task.engagementId || engagement.contactId!==task.recipientContactId ||
     engagement.domain!=="rental" || engagement.targetId!==booking.propertyId ||
     engagement.stage!=="TOUR_SCHEDULED" || engagement.optedOutAt || engagement.needsStaffReview)

@@ -23,6 +23,8 @@ function authorizeProductionEmail({env={},task,engagement,contact,now=new Date()
       env.CRM_REAL_INTAKE_ENABLED==="true")
     return deny("unsafe-environment");
   if (!task || !engagement || !contact) return deny("missing-record");
+   if (engagement.archivedAt || contact.archivedAt)
+     return deny("archived-prospect");
   if (!/^fu_[0-9a-f]{40}$/.test(task.id||"") ||
       task.source!=="scheduler" ||
       task.policyVersion!=="rental-followup-v1" ||
