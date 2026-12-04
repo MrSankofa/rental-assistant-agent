@@ -224,6 +224,64 @@ async function processBooking(crm, event) {
     throw new StoreConflict();
   }
 
+  // Preserve a genuine provider appointment that
+  // lost CRM ownership, without presenting it as
+  // the prospect's current scheduled tour.
+  async function markOwnershipConflict() {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const current = await crm.store.get(
+        "bookings", id
+      );
+
+      if (!current) {
+        throw fail(503, "Booking disappeared");
+      }
+
+      if (current.value.status === "cancelled") {
+        return { status: "requires-review" };
+      }
+
+      if (current.value.status === "pending-review" &&
+          current.value.crmSyncStatus === "requires-review") {
+        return { status: "requires-review" };
+      }
+
+      if (current.value.crmSyncStatus === "completed") {
+        return { status: "requires-review" };
+      }
+
+      try {
+        await crm.store.replace("bookings", id, {
+          ...current.value,
+          status: "pending-review",
+          crmSyncStatus: "requires-review",
+          reviewReason: "competing-tour-ownership",
+          updatedAt: new Date().toISOString()
+        }, current.version);
+
+        return { status: "requires-review" };
+
+      } catch (error) {
+        if (!(error instanceof StoreConflict)) {
+          throw error;
+        }
+      }
+    }
+
+    throw new StoreConflict();
+  }
+
+  async function competingOwnership(engagementId) {
+    const row = await crm.store.get(
+      "engagements", engagementId
+    );
+
+    return Boolean(
+      row?.value.activeTourBookingId &&
+      row.value.activeTourBookingId !== id
+    );
+  }
+
   async function markSynced() {
     for (let attempt = 0; attempt < 4; attempt++) {
       const current = await crm.store.get("bookings", id);
@@ -238,6 +296,12 @@ async function processBooking(crm, event) {
         }
         return { status: "requires-review" };
       }
+      if (await competingOwnership(
+        current.value.engagementId
+      )) {
+        return markOwnershipConflict();
+      }
+
       if (current.value.crmSyncStatus === "completed") {
         return { status: "scheduled", bookingId: id };
       }
@@ -271,7 +335,7 @@ async function processBooking(crm, event) {
 
     if (engagement?.value.activeTourBookingId &&
         engagement.value.activeTourBookingId !== id) {
-      return { status: "requires-review" };
+      return markOwnershipConflict();
     }
 
     if (engagement?.value.stage === "TOUR_SCHEDULED") {
@@ -288,11 +352,21 @@ async function processBooking(crm, event) {
     const match = await matchedEngagement(crm, event);
     if (!match) return { status: "requires-review" };
 
-    await crm.transition(
-      booking.engagementId,
-      { stage: "TOUR_SCHEDULED", bookingId: id },
-      "calendar-verified"
-    );
+    try {
+      await crm.transition(
+        booking.engagementId,
+        { stage: "TOUR_SCHEDULED", bookingId: id },
+        "calendar-verified"
+      );
+    } catch (error) {
+      if (await competingOwnership(
+        booking.engagementId
+      )) {
+        return markOwnershipConflict();
+      }
+
+      throw error;
+    }
 
     return markSynced();
   }
@@ -326,7 +400,11 @@ async function processBooking(crm, event) {
       "calendar-verified"
     );
   } catch (error) {
-    // Booking remains persisted for explicit reconciliation.
+    if (await competingOwnership(match.id)) {
+      return markOwnershipConflict();
+    }
+
+    // Preserve ordinary transient-failure recovery.
     throw error;
   }
 

@@ -277,3 +277,202 @@ test("manual audits retain standard audit metadata",async()=>{
 
   expect(audit.at).toBe(now.toISOString());
 });
+
+function deferred(){
+  let resolve;
+
+  const promise=new Promise(r=>{
+    resolve=r;
+  });
+
+  return {promise,resolve};
+}
+
+describe.each(["virginia","ziegler"])(
+  "Concurrent appointment creation: %s",
+  propertyId=>{
+
+    test("manual commit wins before Calendly persists its booking",async()=>{
+      const f=await fixture(propertyId);
+
+      const paused=deferred();
+      const resume=deferred();
+
+      const originalCreate=
+        f.crm.store.create.bind(f.crm.store);
+
+      let intercepted=false;
+
+      f.crm.store.create=async(...args)=>{
+        if(args[0]==="bookings" && !intercepted){
+          intercepted=true;
+          paused.resolve();
+          await resume.promise;
+        }
+
+        return originalCreate(...args);
+      };
+
+      const calendar=processBooking(
+        f.crm,f.created
+      ).then(
+        value=>({value}),
+        error=>({error})
+      );
+
+      await paused.promise;
+
+      let manual;
+
+      try{
+        manual=await f.manual();
+      }finally{
+        resume.resolve();
+      }
+
+      const outcome=await calendar;
+
+      expect(outcome.error).toBeUndefined();
+
+      expect(outcome.value.status)
+        .toBe("requires-review");
+
+      const e=await f.crm.history(f.engagementId);
+
+      expect(e.stage).toBe("TOUR_SCHEDULED");
+
+      expect(e.activeTourBookingId)
+        .toBe(manual.bookingId);
+
+      const records=await f.crm.store.list(
+        "bookings",100
+      );
+
+      expect(records.filter(
+        b=>b.status==="scheduled"
+      )).toHaveLength(1);
+
+      const competing=records.find(
+        b=>b.provider==="calendly"
+      );
+
+      expect(competing).toMatchObject({
+        status:"pending-review",
+        crmSyncStatus:"requires-review",
+        reviewReason:"competing-tour-ownership"
+      });
+    });
+
+    test("Calendly wins before manual atomic commit",async()=>{
+      const f=await fixture(propertyId);
+
+      const paused=deferred();
+      const resume=deferred();
+
+      const originalCommit=
+        f.crm.store.commit.bind(f.crm.store);
+
+      let intercepted=false;
+
+      f.crm.store.commit=async writes=>{
+        if(!intercepted && writes.some(
+          w=>w.collection==="bookings" &&
+             w.value.provider==="manual"
+        )){
+          intercepted=true;
+          paused.resolve();
+          await resume.promise;
+        }
+
+        return originalCommit(writes);
+      };
+
+      const manual=f.manual().then(
+        value=>({value}),
+        error=>({error})
+      );
+
+      await paused.promise;
+
+      try{
+        const result=await processBooking(
+          f.crm,f.created
+        );
+
+        expect(result.status).toBe("scheduled");
+      }finally{
+        resume.resolve();
+      }
+
+      const outcome=await manual;
+
+      expect(outcome.error?.status).toBe(409);
+
+      const e=await f.crm.history(
+        f.engagementId
+      );
+
+      expect(e.stage).toBe("TOUR_SCHEDULED");
+
+      expect(e.activeTourBookingId)
+        .toBe(bookingId(f.created.inviteeId));
+
+      const records=await f.crm.store.list(
+        "bookings",100
+      );
+
+      expect(records).toHaveLength(1);
+      expect(records[0].provider).toBe("calendly");
+
+      expect(await f.crm.store.list(
+        "manualtouroperations",100
+      )).toHaveLength(0);
+    });
+
+    test("persisted Calendly booking blocks manual creation",async()=>{
+      const f=await fixture(propertyId);
+
+      const paused=deferred();
+      const resume=deferred();
+
+      const originalTransition=
+        f.crm.transition.bind(f.crm);
+
+      f.crm.transition=async(...args)=>{
+        if(args[1]?.stage==="TOUR_SCHEDULED"){
+          paused.resolve();
+          await resume.promise;
+        }
+
+        return originalTransition(...args);
+      };
+
+      const calendar=processBooking(
+        f.crm,f.created
+      ).then(
+        value=>({value}),
+        error=>({error})
+      );
+
+      await paused.promise;
+
+      try{
+        await expect(f.manual())
+          .rejects.toHaveProperty("status",409);
+      }finally{
+        resume.resolve();
+      }
+
+      const result=await calendar;
+
+      expect(result.error).toBeUndefined();
+
+      expect(result.value.status)
+        .toBe("scheduled");
+
+      expect(await f.crm.store.list(
+        "bookings",100
+      )).toHaveLength(1);
+    });
+  }
+);
