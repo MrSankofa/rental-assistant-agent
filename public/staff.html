@@ -427,6 +427,70 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
     </div>
   </details>
 
+  <details id="engagementEditPanel" hidden>
+    <summary>Edit rental inquiry</summary>
+
+    <div class="staff-milestone-form"
+         style="max-width:700px;margin-top:16px">
+
+      <label for="engagementEditSelection">Select prospect</label>
+
+      <select id="engagementEditSelection">
+        <option value="">Choose a prospect</option>
+      </select>
+
+      <button id="engagementEditLoad" type="button">
+        Load inquiry
+      </button>
+
+      <form id="engagementEditForm" hidden>
+
+        <p id="engagementEditStage"></p>
+
+        <label for="engagementEditProperty">Property</label>
+        <select id="engagementEditProperty">
+          <option value="virginia">Detroit</option>
+          <option value="ziegler">Dearborn Heights</option>
+        </select>
+
+        <label for="engagementEditInterest">Inquiry description</label>
+
+        <textarea id="engagementEditInterest"
+                  maxlength="200" required></textarea>
+
+        <label for="engagementEditSource">Lead source</label>
+
+        <input id="engagementEditSource"
+               maxlength="80" required>
+
+        <label for="engagementEditNotes">Internal staff notes</label>
+
+        <textarea id="engagementEditNotes"
+                  maxlength="2000" rows="4"></textarea>
+
+        <p class="muted">
+          Property correction preserves the contact and
+          original inquiry history. Existing appointments
+          and other dependencies may require review.
+        </p>
+
+        <label>
+          <input id="engagementEditConfirmed"
+                 type="checkbox" required>
+          I confirm these rental inquiry changes.
+        </label>
+
+        <button id="engagementEditSave" type="submit">
+          Save inquiry changes
+        </button>
+      </form>
+
+      <p id="engagementEditMessage"
+         role="status" aria-live="polite"></p>
+
+    </div>
+  </details>
+
   <details id="manualTourPanel" hidden>
     <summary>Manage tours</summary>
 
@@ -1403,6 +1467,158 @@ q("restoreProspectForm").addEventListener(
   }
 );
 
+let engagementEditRecord=null;
+let engagementEditSequence=0;
+let engagementEditBusy=false;
+
+function engagementEditMessage(value){
+  q("engagementEditMessage").textContent=value;
+}
+
+function clearEngagementEdit(){
+  engagementEditSequence++;
+  engagementEditRecord=null;
+  q("engagementEditForm").reset();
+  q("engagementEditForm").hidden=true;
+}
+
+function engagementEditAvailability(data){
+  clearEngagementEdit();
+
+  const enabled=
+    data.ownerProspectsEnabled===true &&
+    data.fullContactEditEnabled===true;
+
+  q("engagementEditPanel").hidden=!enabled;
+
+  if(!enabled)return;
+
+  q("engagementEditSelection").replaceChildren(
+    ...Array.from(
+      q("ownerEditSelection").options
+    ).map(option=>option.cloneNode(true))
+  );
+}
+
+function engagementEditEndpoint(id){
+  return "/api/staff/prospects/by-engagement/"+
+    encodeURIComponent(id)+"/edit";
+}
+
+q("engagementEditSelection").addEventListener(
+  "change",clearEngagementEdit
+);
+
+q("engagementEditLoad").addEventListener(
+  "click",async()=>{
+    if(engagementEditBusy)return;
+
+    clearEngagementEdit();
+
+    const id=q("engagementEditSelection").value;
+    const sequence=engagementEditSequence;
+
+    if(!id){
+      engagementEditMessage("Choose a prospect first.");
+      return;
+    }
+
+    try{
+      const record=await json(
+        engagementEditEndpoint(id)
+      );
+
+      if(sequence!==engagementEditSequence ||
+         q("engagementEditSelection").value!==id){
+        return;
+      }
+
+      engagementEditRecord=record;
+
+      q("engagementEditStage").textContent=
+        "Current stage: "+record.stage;
+
+      q("engagementEditProperty").value=record.targetId;
+
+      q("engagementEditProperty").disabled=
+        !record.propertyCorrectionAvailable;
+
+      q("engagementEditInterest").value=record.interest;
+      q("engagementEditSource").value=record.source;
+      q("engagementEditNotes").value=record.staffNotes;
+
+      q("engagementEditForm").hidden=false;
+
+      engagementEditMessage("Inquiry loaded.");
+    }catch(error){
+      engagementEditMessage(error.message);
+    }
+  }
+);
+
+q("engagementEditForm").addEventListener(
+  "submit",async event=>{
+    event.preventDefault();
+
+    if(!engagementEditRecord ||
+       engagementEditBusy ||
+       !q("engagementEditForm").reportValidity()){
+      return;
+    }
+
+    const record=engagementEditRecord;
+
+    if(record.engagementId!==
+       q("engagementEditSelection").value){
+      return;
+    }
+
+    engagementEditBusy=true;
+
+    const controls=[
+      "engagementEditSave",
+      "engagementEditSelection",
+      "engagementEditLoad"
+    ];
+
+    for(const id of controls)q(id).disabled=true;
+
+    try{
+      const result=await json(
+        engagementEditEndpoint(record.engagementId),{
+          method:"POST",
+          headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({
+            targetId:q("engagementEditProperty").value,
+            interest:q("engagementEditInterest").value,
+            source:q("engagementEditSource").value,
+            staffNotes:q("engagementEditNotes").value,
+            expectedVersion:record.version,
+            confirmed:q("engagementEditConfirmed").checked
+          })
+        }
+      );
+
+      await reload();
+
+      engagementEditMessage(
+        result.propertyChanged
+          ?"Property corrected. Contact and history preserved."
+          :"Rental inquiry saved."
+      );
+
+    }catch(error){
+      engagementEditMessage(
+        error.message+" Reload inquiry before retrying."
+      );
+    }finally{
+      engagementEditBusy=false;
+
+      for(const id of controls)q(id).disabled=false;
+    }
+  }
+);
+
 let ownerContactSelection = null;
 let ownerProspectsAvailable = false;
 let ownerProspectsLive = false;
@@ -1700,6 +1916,7 @@ async function reload(){
   ownerProspectAvailability(data);
   manualTourAvailability(data);
   archiveAvailability(data);
+  engagementEditAvailability(data);
   q("rentalInventorySection").hidden =
     data.rentalInventoryEnabled !== true;
   const pipeline=q("pipeline"),tasks=q("tasks");pipeline.replaceChildren();tasks.replaceChildren();

@@ -20,6 +20,11 @@ const {
   changeArchiveState
 }=require("../crm/prospectArchive");
 
+const {
+  inspectEngagement,
+  editEngagement
+}=require("../crm/engagementEditing");
+
 const fail = (status,message) =>
   Object.assign(new Error(message),{status});
 
@@ -191,12 +196,17 @@ async function handleOwnerProspectRoute({
     /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/archive$/
   );
 
+  const editEngagementPath=pathname.match(
+    /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/edit$/
+  );
+
   const archiveList=
     pathname==="/api/staff/prospects/archived";
 
   if (!collection && !contactPath &&
       !engagementPath && !tourPath &&
-      !archivePath && !archiveList) {
+      !archivePath && !archiveList &&
+      !editEngagementPath) {
     return false;
   }
 
@@ -231,6 +241,18 @@ async function handleOwnerProspectRoute({
     return true;
   }
 
+  if(editEngagementPath &&
+     env.PHASE26_FULL_CONTACT_EDIT_ENABLED!=="true"){
+    reply(res,404,{error:"Not found"});
+    return true;
+  }
+
+  const engagementReading=
+    editEngagementPath && req.method==="GET";
+
+  const engagementWriting=
+    editEngagementPath && req.method==="POST";
+
   const archiveReading=
     archivePath && req.method==="GET";
 
@@ -251,13 +273,15 @@ async function handleOwnerProspectRoute({
   if (!creating && !editing && !reading &&
       !tourReading && !tourWriting &&
       !archiveReading && !archiveWriting &&
-      !archiveListing) {
+      !archiveListing &&
+      !engagementReading && !engagementWriting) {
     reply(res,405,{error:"Method not allowed"});
     return true;
   }
 
   if (creating || editing ||
-      tourWriting || archiveWriting) {
+      tourWriting || archiveWriting ||
+      engagementWriting) {
     if (!env.PUBLIC_ORIGIN ||
         req.headers.origin !== env.PUBLIC_ORIGIN ||
         req.headers["sec-fetch-site"] === "cross-site") {
@@ -301,6 +325,31 @@ async function handleOwnerProspectRoute({
   }
 
   try {
+    if(engagementReading || engagementWriting){
+      const id=editEngagementPath[1];
+
+      const row=await crm.store.get(
+        "engagements",id
+      );
+
+      if(!row){
+        throw fail(404,"Inquiry not found");
+      }
+
+      await loadContact(
+        crm,row.value.contactId,live
+      );
+
+      const result=engagementReading
+        ?await inspectEngagement(crm,id,{actor})
+        :await editEngagement(
+          crm,id,await readBody(req),{actor}
+        );
+
+      reply(res,200,result);
+      return true;
+    }
+
     if(archiveListing){
       const records=await listArchivedProspects(
         crm,{actor}
