@@ -20,18 +20,23 @@ function validateCommit(writes) {
 
   return writes.map(write => {
     if (!write ||
-        !["create", "replace"].includes(write.operation) ||
+        !["create", "replace", "delete"].includes(write.operation) ||
         typeof write.collection !== "string" ||
         typeof write.id !== "string" ||
         !/^[a-z][a-z0-9-]{2,40}$/.test(write.collection) ||
         !/^[a-zA-Z0-9_-]{8,120}$/.test(write.id) ||
-        !write.value ||
-        typeof write.value !== "object" ||
-        Array.isArray(write.value)) {
+        (write.operation !== "delete" &&
+         (
+           !write.value ||
+           typeof write.value !== "object" ||
+           Array.isArray(write.value)
+         )) ||
+        (write.operation === "delete" &&
+         Object.hasOwn(write,"value"))) {
       throw new Error("Invalid atomic write");
     }
 
-    if (write.operation === "replace" &&
+    if (["replace","delete"].includes(write.operation) &&
         (typeof write.expectedVersion !== "string" ||
          !write.expectedVersion)) {
       throw new StoreConflict();
@@ -45,7 +50,9 @@ function validateCommit(writes) {
 
     seen.add(key);
 
-    return {...write, value: copy(write.value)};
+    return write.operation==="delete"
+      ? {...write}
+      : {...write, value: copy(write.value)};
   });
 }
 
@@ -83,7 +90,7 @@ class MemoryStore {
         throw new StoreConflict();
       }
 
-      if (write.operation === "replace" &&
+      if (["replace","delete"].includes(write.operation) &&
           (!current ||
            String(current.version) !== write.expectedVersion)) {
         throw new StoreConflict();
@@ -91,15 +98,21 @@ class MemoryStore {
 
       prepared.push([
         key,
-        {
-          value: write.value,
-          version: current ? current.version + 1 : 1
-        }
+        write.operation==="delete"
+          ? null
+          : {
+              value: write.value,
+              version: current ? current.version + 1 : 1
+            }
       ]);
     }
 
     for (const [key, row] of prepared) {
-      this.rows.set(key, row);
+      if(row===null){
+        this.rows.delete(key);
+      }else{
+        this.rows.set(key, row);
+      }
     }
   }
 
@@ -214,6 +227,13 @@ class FirestoreStore {
       const currentDocument = write.operation === "create"
         ? {exists: false}
         : {updateTime: write.expectedVersion};
+
+      if(write.operation==="delete"){
+        return {
+          delete:name,
+          currentDocument
+        };
+      }
 
       return {
         update: {
