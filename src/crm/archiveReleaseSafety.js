@@ -1,6 +1,17 @@
 "use strict";
 
+function coordinatedCleanupEnabled(){
+  return process.env.PHASE26_COORDINATED_CLEANUP_ENABLED
+    ==="true";
+}
+
 function archiveReleaseBlocker(crm,engagement){
+  if(coordinatedCleanupEnabled()){
+    // Actual appointment, task and lease dependencies
+    // remain subject to the normal archive inspection.
+    return null;
+  }
+
   if(crm.scope!=="rental-live"){
     return null;
   }
@@ -20,4 +31,7 @@ function archiveReleaseBlocker(crm,engagement){
   return null;
 }
 
-module.exports={archiveReleaseBlocker};
+module.exports={
+  archiveReleaseBlocker,
+  coordinatedCleanupEnabled
+};

@@ -2,6 +2,12 @@
 
 const crypto=require("crypto");
 
+const {coordinatedCleanupEnabled}=
+  require("./archiveReleaseSafety");
+
+const {bookingId}=
+  require("./calendlyBookings");
+
 const fail=(status,message)=>
   Object.assign(Error(message),{status});
 
@@ -158,6 +164,11 @@ async function inspectDeletion(
   const contact=contactRow.value;
   const blockers=[];
   const documents=[];
+  const retainedBookings=[];
+
+  const expanded=
+    allowAnyProspect &&
+    coordinatedCleanupEnabled();
 
   function block(message){
     if(!blockers.includes(message)){
@@ -282,9 +293,30 @@ async function inspectDeletion(
 
       if(collection==="bookings"){
         if(current.provider!=="manual"){
-          block(
-            "External provider booking history requires review"
-          );
+
+          const safeCancelledCalendly=
+            expanded &&
+            current.provider==="calendly" &&
+            current.status==="cancelled" &&
+            current.crmSyncStatus==="completed" &&
+            current.engagementId===engagementId &&
+            current.propertyId===engagement.targetId &&
+            typeof current.providerInviteeId==="string" &&
+            /^https:\/\/api\.calendly\.com\/scheduled_events\/[a-zA-Z0-9-]+\/invitees\/[a-zA-Z0-9-]+$/
+              .test(current.providerInviteeId) &&
+            bookingId(current.providerInviteeId)===current.id;
+
+          if(!safeCancelledCalendly){
+            block(
+              "External provider booking history requires review"
+            );
+          }else{
+            retainedBookings.push({
+              id:current.id,
+              providerInviteeId:current.providerInviteeId,
+              propertyId:current.propertyId
+            });
+          }
         }
 
         if(!CLOSED_BOOKINGS.has(current.status)){
@@ -352,6 +384,7 @@ async function inspectDeletion(
     engagementId,
     contactId,
     documents,
+    retainedBookings,
     blockers
   };
 
@@ -371,6 +404,7 @@ async function inspectDeletion(
     counts,
     documentCount:documents.length,
     fingerprint:fingerprint(preview),
+    retainedBookings,
     documents
   };
 }

@@ -1564,8 +1564,11 @@ async function refreshArchivedProspects(){
           if(!window.confirm(
             "I confirm that this prospect should be permanently deleted. "+
             "This operation cannot be undone.\\n\\n"+
-            "The following records will be permanently removed:\\n"+
+            "The following records will be processed:\\n"+
             inventory+
+            ((preview.retainedBookings || []).length
+              ?" | Cancelled external bookings will retain detached replay-prevention markers."
+              :"")+
             "\\n\\nAudit history is retained."
           ))return;
 

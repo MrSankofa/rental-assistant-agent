@@ -2,6 +2,8 @@
 const crypto = require("node:crypto");
 const {validateExternalUrl} = require("./applicationTracking");
 const {StoreConflict} = require("./storage");
+const {createGuardedTask}=
+  require("./guardedTaskCreation");
 
 function fail(message,status=400) {
   return Object.assign(new Error(message),{status});
@@ -54,11 +56,15 @@ async function recordTourOutcome(crm,input,{env={},actor="",now=new Date()}={}) 
   const ms=new Date(now).getTime();
   if(!Number.isFinite(ms)) throw fail("Invalid clock");
   const booking=(await crm.store.get("bookings",input.bookingId))?.value;
-  const engagement=booking && (await crm.store.get("engagements",booking.engagementId))?.value;
+  const engagementRow=booking &&
+    await crm.store.get("engagements",booking.engagementId);
+
+  const engagement=engagementRow?.value;
   const contact=engagement && (await crm.store.get("contacts",engagement.contactId))?.value;
   if(!booking || booking.provider!=="calendly" ||
      booking.status!=="scheduled" || booking.crmSyncStatus!=="completed" ||
-     !engagement || engagement.domain!=="rental" ||
+     !engagement || engagement.archivedAt ||
+     engagement.domain!=="rental" ||
      engagement.stage!=="TOUR_SCHEDULED" ||
      booking.propertyId!==engagement.targetId || !contact ||
      !Number.isFinite(Date.parse(booking.endsAt)) ||
@@ -96,7 +102,9 @@ async function recordTourOutcome(crm,input,{env={},actor="",now=new Date()}={}) 
     routing:"staff-review",createdAt:new Date(ms).toISOString(),
     dueAt:new Date(ms).toISOString()
   };
-  const created=await crm.store.create("tasks",id,task);
+  const created=await createGuardedTask(
+    crm.store,task,engagementRow
+  );
   if(!created){
     const existing=(await crm.store.get("tasks",id))?.value;
     if(!existing || existing.source!==task.source ||

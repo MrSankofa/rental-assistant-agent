@@ -1,5 +1,7 @@
 "use strict";
 const { StoreConflict } = require("./storage");
+const {createGuardedTask}=
+  require("./guardedTaskCreation");
 const { planTourMessages, POLICY_VERSION } = require("./prospectTourMessages");
 
 // The new event planner deliberately makes ONLY review tasks. It never
@@ -66,7 +68,13 @@ async function reconcileProspectTourMessages(crm,{env={},now=new Date()}={}) {
   for (const plan of intended.values()) {
     // Re-read right before creation to close the planner-to-write race.
     const b=(await crm.store.get("bookings",plan.bookingId))?.value;
-    const e=b&&(await crm.store.get("engagements",b.engagementId))?.value;
+    const eRow=b&&await crm.store.get(
+      "engagements",b.engagementId
+    );
+
+    const e=eRow?.value;
+
+    if(!e || e.archivedAt)continue;
     const c=e&&(await crm.store.get("contacts",e.contactId))?.value;
     const refreshed=planTourMessages({booking:b,engagement:e,contact:c,now});
     if (!refreshed.some(candidate=>candidate.id===plan.id)) continue;
@@ -76,7 +84,9 @@ async function reconcileProspectTourMessages(crm,{env={},now=new Date()}={}) {
       automatedDelivery:false,deliveryEnabled:false,approved:false,
       createdAt:new Date(clock).toISOString()
     };
-    if (await crm.store.create("tasks",task.id,task)) results.created++;
+    if (await createGuardedTask(
+      crm.store,task,eRow
+    )) results.created++;
     else results.alreadyExists++;
   }
   return results;

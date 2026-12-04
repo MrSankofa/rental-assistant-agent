@@ -6,6 +6,7 @@ const HOUR = 3600000;
 
 function planTourMessages({ booking, engagement, contact, now = new Date() }) {
   if (!booking || !engagement || !contact ||
+      engagement.archivedAt || contact.archivedAt ||
       booking.provider !== "calendly" ||
       booking.crmSyncStatus !== "completed" ||
       booking.engagementId !== engagement.id ||

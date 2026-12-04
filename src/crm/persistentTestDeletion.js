@@ -140,12 +140,47 @@ async function deletePersistentTestProspect(
     );
   }
 
-  const writes=preview.documents.map(d=>({
-    operation:"delete",
-    collection:d.collection,
-    id:d.id,
-    expectedVersion:d.version
-  }));
+  const retained=new Map(
+    (preview.retainedBookings || []).map(
+      booking=>[booking.id,booking]
+    )
+  );
+
+  const writes=preview.documents.map(d=>{
+
+    const booking=d.collection==="bookings"
+      ?retained.get(d.id)
+      :null;
+
+    if(booking){
+      // Preserve provider replay protection without
+      // retaining the deleted prospect's association.
+      return {
+        operation:"replace",
+        collection:"bookings",
+        id:d.id,
+        expectedVersion:d.version,
+        value:{
+          id:d.id,
+          provider:"calendly",
+          providerInviteeId:booking.providerInviteeId,
+          propertyId:booking.propertyId,
+          engagementId:null,
+          status:"cancelled",
+          crmSyncStatus:"completed",
+          deletedProspectMarker:true,
+          detachedAt:new Date().toISOString()
+        }
+      };
+    }
+
+    return {
+      operation:"delete",
+      collection:d.collection,
+      id:d.id,
+      expectedVersion:d.version
+    };
+  });
 
   const auditId=crypto.randomBytes(16)
     .toString("hex");
@@ -163,6 +198,7 @@ async function deletePersistentTestProspect(
       details:{
         counts:preview.counts,
         documentCount:preview.documentCount,
+        retainedBookingCount:retained.size,
         permanentDeletionConfirmed:true,
         fingerprint:preview.fingerprint
       },
@@ -184,7 +220,8 @@ async function deletePersistentTestProspect(
 
   return {
     deleted:true,
-    documentCount:preview.documentCount,
+    documentCount:preview.documentCount-retained.size,
+    retainedBookingCount:retained.size,
     auditId
   };
 }

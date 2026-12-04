@@ -290,3 +290,208 @@ test("shared contact blocks destructive deletion",async()=>{
   await expect(f.remove(preview))
     .rejects.toHaveProperty("status",409);
 });
+
+describe("Phase26I coordinated external cleanup",()=>{
+
+  let previousFlag;
+
+  beforeEach(()=>{
+    previousFlag=
+      process.env.PHASE26_COORDINATED_CLEANUP_ENABLED;
+
+    process.env.PHASE26_COORDINATED_CLEANUP_ENABLED=
+      "true";
+  });
+
+  afterEach(()=>{
+    if(previousFlag===undefined){
+      delete process.env.PHASE26_COORDINATED_CLEANUP_ENABLED;
+    }else{
+      process.env.PHASE26_COORDINATED_CLEANUP_ENABLED=
+        previousFlag;
+    }
+  });
+
+  async function externalFixture(status="cancelled",
+    crmSyncStatus="completed"){
+
+    const f=await fixture();
+
+    const {bookingId}=require("./calendlyBookings");
+
+    const inviteeId=
+      "https://api.calendly.com/scheduled_events/fictional-event/invitees/fictional-invitee";
+
+    const id=bookingId(inviteeId);
+
+    await f.crm.store.create("bookings",id,{
+      id,
+      provider:"calendly",
+      providerInviteeId:inviteeId,
+      propertyId:"virginia",
+      engagementId:f.lead.engagementId,
+      status,
+      crmSyncStatus
+    });
+
+    const row=await f.crm.store.get(
+      "engagements",f.lead.engagementId
+    );
+
+    await f.crm.store.replace(
+      "engagements",f.lead.engagementId,{
+        ...row.value,
+        stage:"TOUR_CANCELLED",
+        history:[
+          {stage:"TOUR_OFFERED"},
+          {stage:"TOUR_CANCELLED"}
+        ]
+      },row.version
+    );
+
+    return {...f,id,inviteeId};
+  }
+
+  test("historical offers do not prevent archiving a closed inquiry",async()=>{
+
+    const f=await externalFixture();
+
+    const row=await f.crm.store.get(
+      "engagements",f.lead.engagementId
+    );
+
+    await f.crm.store.replace(
+      "engagements",f.lead.engagementId,{
+        ...row.value,
+        archivedAt:null
+      },row.version
+    );
+
+    const next=await f.crm.store.get(
+      "engagements",f.lead.engagementId
+    );
+
+    const result=await changeArchiveState(
+      f.crm,f.lead.engagementId,{
+        action:"archive",
+        expectedVersion:next.version,
+        confirmed:true,
+        reason:"Closed external appointment"
+      },{actor}
+    );
+
+    expect(result.archived).toBe(true);
+  });
+
+  test("deletion detaches a reconciled cancelled appointment",async()=>{
+
+    const f=await externalFixture();
+
+    const p=await f.preview();
+
+    expect(p.blockers).toEqual([]);
+    expect(p.executionEnabled).toBe(true);
+    expect(p.retainedBookings).toHaveLength(1);
+
+    const result=await f.remove(p);
+
+    expect(result.deleted).toBe(true);
+    expect(result.retainedBookingCount).toBe(1);
+
+    expect(await f.crm.store.get(
+      "contacts",f.lead.contactId
+    )).toBeNull();
+
+    expect(await f.crm.store.get(
+      "engagements",f.lead.engagementId
+    )).toBeNull();
+
+    const booking=await f.crm.store.get(
+      "bookings",f.id
+    );
+
+    expect(booking.value).toMatchObject({
+      deletedProspectMarker:true,
+      engagementId:null,
+      status:"cancelled"
+    });
+
+    const {processBooking}=
+      require("./calendlyBookings");
+
+    const replay=await processBooking(
+      f.crm,{
+        type:"created",
+        inviteeId:f.inviteeId,
+        engagementId:f.lead.engagementId,
+        email:f.input.email,
+        propertyId:"virginia",
+        startsAt:"2027-01-01T15:00:00Z",
+        endsAt:"2027-01-01T15:30:00Z"
+      }
+    );
+
+    expect(replay.status).toBe("duplicate");
+
+    expect(await f.crm.store.get(
+      "engagements",f.lead.engagementId
+    )).toBeNull();
+  });
+
+  test.each([
+    ["scheduled","completed"],
+    ["cancelled","pending"],
+    ["cancelled","requires-review"]
+  ])("unresolved booking remains protected: %s %s",
+    async(status,sync)=>{
+
+      const f=await externalFixture(status,sync);
+
+      const p=await f.preview();
+
+      expect(p.executionEnabled).toBe(false);
+
+      await expect(f.remove(p))
+        .rejects.toHaveProperty("status",409);
+
+      expect(await f.crm.store.get(
+        "bookings",f.id
+      )).not.toBeNull();
+    }
+  );
+
+  test("release flag disabled retains historical safeguards",async()=>{
+
+    const f=await externalFixture();
+
+    delete process.env.PHASE26_COORDINATED_CLEANUP_ENABLED;
+
+    expect((await f.preview()).executionEnabled)
+      .toBe(false);
+  });
+
+  test("changed booking invalidates deletion preview",async()=>{
+
+    const f=await externalFixture();
+
+    const preview=await f.preview();
+
+    const booking=await f.crm.store.get(
+      "bookings",f.id
+    );
+
+    await f.crm.store.replace(
+      "bookings",f.id,{
+        ...booking.value,
+        updatedAt:"2027-01-01T00:00:00Z"
+      },booking.version
+    );
+
+    await expect(f.remove(preview))
+      .rejects.toHaveProperty("status",409);
+
+    expect(await f.crm.store.get(
+      "contacts",f.lead.contactId
+    )).not.toBeNull();
+  });
+});
