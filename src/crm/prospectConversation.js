@@ -25,7 +25,7 @@ async function loadConversation(store, engagementId, { now = Date.now() } = {}) 
   return {turns:row.value.turns.slice(-MAX_TURNS),version:row.version};
 }
 async function appendConversation(store, engagementId, expectedVersion, pair,
-  {now = Date.now()} = {}) {
+  {now = Date.now(), engagementRow = null} = {}) {
   const id = docId(engagementId);
   if (!Array.isArray(pair) || pair.length !== 2 ||
       pair[0]?.role !== "user" || pair[1]?.role !== "assistant" ||
@@ -41,9 +41,43 @@ async function appendConversation(store, engagementId, expectedVersion, pair,
     updatedAt:new Date(now).toISOString(),
     expiresAt:new Date(now + RETENTION_DAYS * 86400000).toISOString()};
   try {
-    if (row) await store.replace("prospectconversations",id,next,row.version);
-    else if (!await store.create("prospectconversations",id,next))
-      throw new StoreConflict();
+    if(engagementRow){
+
+      if(engagementRow.value.id!==engagementId ||
+         engagementRow.value.archivedAt ||
+         engagementRow.value.supersededBy){
+        throw fail(403,"Prospect session unavailable");
+      }
+
+      await store.commit([
+        {
+          operation:"replace",
+          collection:"engagements",
+          id:engagementId,
+          expectedVersion:engagementRow.version,
+          value:{
+            ...engagementRow.value,
+            dependencyRevision:
+              crypto.randomBytes(16).toString("hex")
+          }
+        },
+        {
+          operation:row?"replace":"create",
+          collection:"prospectconversations",
+          id,
+          value:next,
+          ...(row?{
+            expectedVersion:row.version
+          }:{})
+        }
+      ]);
+
+    }else{
+
+      if (row) await store.replace("prospectconversations",id,next,row.version);
+      else if (!await store.create("prospectconversations",id,next))
+        throw new StoreConflict();
+    }
   } catch (error) {
     if (error instanceof StoreConflict) throw fail(409,"Conversation updated in another tab");
     throw error;

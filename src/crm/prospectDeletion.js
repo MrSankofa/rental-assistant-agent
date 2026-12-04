@@ -338,8 +338,9 @@ async function inspectDeletion(
     }
   }
 
-  // Persistent identities and external records
-  // are reviewed rather than automatically deleted.
+  // Coordinated cleanup may remove private session
+  // records belonging exclusively to this prospect.
+  // Lease documents remain protected.
   for(const collection of [
     "returnlinks",
     "prospectsessions",
@@ -351,15 +352,46 @@ async function inspectDeletion(
       crm,collection
     );
 
-    if(records.some(record=>
+    const related=records.filter(record=>
       belongsTo(
         record,contactId,engagementId
       )
-    )){
-      block(
-        "Protected prospect dependency requires review: "+
-        collection
+    );
+
+    const removable=
+      expanded &&
+      [
+        "returnlinks",
+        "prospectsessions",
+        "prospectconversations"
+      ].includes(collection);
+
+    if(!removable){
+      if(related.length){
+        block(
+          "Protected prospect dependency requires review: "+
+          collection
+        );
+      }
+
+      continue;
+    }
+
+    for(const record of related){
+
+      const current=await include(
+        collection,record.id
       );
+
+      if(current.engagementId!==engagementId ||
+         (current.contactId &&
+          current.contactId!==contactId) ||
+         (current.scope &&
+          current.scope!==crm.scope)){
+        block(
+          "Persistent session ownership requires review"
+        );
+      }
     }
   }
 

@@ -495,3 +495,234 @@ describe("Phase26I coordinated external cleanup",()=>{
     )).not.toBeNull();
   });
 });
+
+describe("Phase26I private dependency cleanup",()=>{
+
+  let previousFlag;
+
+  beforeEach(()=>{
+    previousFlag=
+      process.env.PHASE26_COORDINATED_CLEANUP_ENABLED;
+
+    process.env.PHASE26_COORDINATED_CLEANUP_ENABLED=
+      "true";
+  });
+
+  afterEach(()=>{
+    if(previousFlag===undefined){
+      delete process.env.PHASE26_COORDINATED_CLEANUP_ENABLED;
+    }else{
+      process.env.PHASE26_COORDINATED_CLEANUP_ENABLED=
+        previousFlag;
+    }
+  });
+
+  async function changeState(f,action){
+
+    const row=await f.crm.store.get(
+      "engagements",f.lead.engagementId
+    );
+
+    return changeArchiveState(
+      f.crm,f.lead.engagementId,{
+        action,
+        confirmed:true,
+        expectedVersion:row.version,
+        reason:"Coordinated cleanup acceptance"
+      },{actor}
+    );
+  }
+
+  test("archive and restore invalidate old links and sessions",async()=>{
+
+    const f=await fixture();
+
+    await changeState(f,"restore");
+
+    const {
+      issueReturnLink,
+      exchangeReturnLink,
+      getProspectContext
+    }=require("./prospectIdentity");
+
+    const issue=()=>issueReturnLink(
+      f.crm.store,{
+        contactId:f.lead.contactId,
+        engagementId:f.lead.engagementId,
+        email:f.input.email
+      }
+    );
+
+    const first=await issue();
+
+    const session=await exchangeReturnLink(
+      f.crm.store,first.token
+    );
+
+    const unused=await issue();
+
+    await changeState(f,"archive");
+    await changeState(f,"restore");
+
+    await expect(getProspectContext(
+      f.crm.store,session.sessionToken
+    )).rejects.toHaveProperty("status",403);
+
+    await expect(exchangeReturnLink(
+      f.crm.store,unused.token
+    )).rejects.toHaveProperty("status",401);
+
+    const fresh=await issue();
+
+    expect((await exchangeReturnLink(
+      f.crm.store,fresh.token
+    )).sessionToken).toBeTruthy();
+  });
+
+  test("deletion removes private sessions and conversation records",async()=>{
+
+    const f=await fixture();
+
+    await changeState(f,"restore");
+
+    const {
+      issueReturnLink,
+      exchangeReturnLink,
+      getProspectContext
+    }=require("./prospectIdentity");
+
+    const {
+      appendConversation
+    }=require("./prospectConversation");
+
+    const issued=await issueReturnLink(
+      f.crm.store,{
+        contactId:f.lead.contactId,
+        engagementId:f.lead.engagementId,
+        email:f.input.email
+      }
+    );
+
+    const session=await exchangeReturnLink(
+      f.crm.store,issued.token
+    );
+
+    const engagementRow=await f.crm.store.get(
+      "engagements",f.lead.engagementId
+    );
+
+    await appendConversation(
+      f.crm.store,
+      f.lead.engagementId,
+      null,[
+        {role:"user",content:"Is the rental available?"},
+        {role:"assistant",content:"I can help with availability."}
+      ],{engagementRow}
+    );
+
+    await changeState(f,"archive");
+
+    const preview=await f.preview();
+
+    expect(preview.executionEnabled).toBe(true);
+
+    expect(preview.counts.returnlinks).toBe(1);
+    expect(preview.counts.prospectsessions).toBe(1);
+    expect(preview.counts.prospectconversations).toBe(1);
+
+    expect((await f.remove(preview)).deleted)
+      .toBe(true);
+
+    for(const collection of [
+      "returnlinks",
+      "prospectsessions",
+      "prospectconversations"
+    ]){
+      expect(await f.crm.store.list(collection))
+        .toHaveLength(0);
+    }
+
+    await expect(getProspectContext(
+      f.crm.store,session.sessionToken
+    )).rejects.toHaveProperty("status",401);
+  });
+
+  test("in-flight conversation cannot recreate deleted prospect history",async()=>{
+
+    const f=await fixture();
+
+    await changeState(f,"restore");
+
+    const row=await f.crm.store.get(
+      "engagements",f.lead.engagementId
+    );
+
+    await changeState(f,"archive");
+
+    await f.remove(await f.preview());
+
+    const {
+      appendConversation
+    }=require("./prospectConversation");
+
+    await expect(appendConversation(
+      f.crm.store,
+      f.lead.engagementId,
+      null,[
+        {role:"user",content:"Hello"},
+        {role:"assistant",content:"Welcome"}
+      ],{engagementRow:row}
+    )).rejects.toHaveProperty("status",409);
+
+    expect(await f.crm.store.list(
+      "prospectconversations"
+    )).toHaveLength(0);
+  });
+
+  test("resolved non-delivered tasks can be removed",async()=>{
+
+    const f=await fixture();
+
+    await f.crm.store.create(
+      "tasks","resolved-cleanup-task",{
+        id:"resolved-cleanup-task",
+        engagementId:f.lead.engagementId,
+        recipientContactId:f.lead.contactId,
+        status:"cancelled",
+        delivery:{status:"not-sent"}
+      }
+    );
+
+    const preview=await f.preview();
+
+    expect(preview.executionEnabled).toBe(true);
+
+    expect((await f.remove(preview)).deleted)
+      .toBe(true);
+
+    expect(await f.crm.store.list("tasks"))
+      .toHaveLength(0);
+  });
+
+  test.each([
+    {status:"pending-approval"},
+    {status:"completed",delivery:{status:"sent"}},
+    {status:"completed",delivery:{status:"sending"}}
+  ])("unresolved delivery remains protected: %j",
+    async patch=>{
+
+      const f=await fixture();
+
+      await f.crm.store.create(
+        "tasks","protected-cleanup-task",{
+          id:"protected-cleanup-task",
+          engagementId:f.lead.engagementId,
+          ...patch
+        }
+      );
+
+      expect((await f.preview()).executionEnabled)
+        .toBe(false);
+    }
+  );
+});

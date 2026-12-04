@@ -36,6 +36,7 @@ async function issueReturnLink(store, { contactId, engagementId, email }, { cloc
   const id = "rl_" + digest(raw);
   const record = { id, contactId, engagementId,
     identityEpoch: contact.value.identityEpoch || null,
+    sessionEpoch: engagement.value.sessionEpoch || null,
     createdAt: iso(issuedAt),
     expiresAt: iso(issuedAt + LINK_TTL_MS), consumedAt: null };
   try {
@@ -89,6 +90,8 @@ async function exchangeReturnLink(store, raw, { clock = Date.now } = {}) {
       engagement.value.archivedAt ||
       (row.value.identityEpoch || null) !==
         (contact.value.identityEpoch || null) ||
+      (row.value.sessionEpoch || null) !==
+        (engagement.value.sessionEpoch || null) ||
       engagement.value.contactId !== row.value.contactId ||
       engagement.value.domain !== "rental") throw fail(401, "Invalid or expired link");
 
@@ -135,6 +138,7 @@ async function exchangeReturnLink(store, raw, { clock = Date.now } = {}) {
           contactId:row.value.contactId,
           engagementId:row.value.engagementId,
           identityEpoch:row.value.identityEpoch || null,
+          sessionEpoch:row.value.sessionEpoch || null,
           expiresAt,
           revokedAt:null
         }
@@ -164,6 +168,8 @@ async function getProspectContext(store, rawSession, { clock = Date.now } = {}) 
       engagement.value.archivedAt ||
       (sessionRow.value.identityEpoch || null) !==
         (contact.value.identityEpoch || null) ||
+      (sessionRow.value.sessionEpoch || null) !==
+        (engagement.value.sessionEpoch || null) ||
       engagement.value.contactId !== contactId ||
       engagement.value.domain !== "rental") throw fail(403, "Session unavailable");
   // Explicit allowlist: never return confidential staff notes, screening data,

@@ -724,6 +724,7 @@ const server = http.createServer(async (req, res) => {
       // Only a verified cookie may activate persisted personalized context.
       // Browser-supplied contact IDs or previousResponseId are never trusted.
       let verifiedProspect = null;
+      let verifiedEngagementRow = null;
       let history = null;
       if (crm && process.env.PROSPECT_SESSION_ENABLED === "true" &&
           hasSessionCookie(req.headers.cookie,process.env)) {
@@ -734,6 +735,23 @@ const server = http.createServer(async (req, res) => {
         if (!sessionToken) {sendJson(res,401,{error:"Session expired"});return;}
         try {
           verifiedProspect = await getProspectContext(crm.store,sessionToken);
+          verifiedEngagementRow=await crm.store.get(
+            "engagements",verifiedProspect.engagementId
+          );
+
+          if(!verifiedEngagementRow ||
+             verifiedEngagementRow.value.archivedAt ||
+             verifiedEngagementRow.value.supersededBy){
+            sendJson(res,403,{
+              error:"Session unavailable"
+            });
+            return;
+          }
+
+          await getProspectContext(
+            crm.store,sessionToken
+          );
+
           history = await loadConversation(crm.store,verifiedProspect.engagementId);
         } catch (error) {
           sendJson(res,error.status === 403 ? 403 : 401,
@@ -761,7 +779,9 @@ const server = http.createServer(async (req, res) => {
           history.version,[
             {role:"user",content:data.message.trim()},
             {role:"assistant",content:result.answer}
-          ]);
+          ],{
+            engagementRow:verifiedEngagementRow
+          });
         // Do not return a provider response ID for an authenticated session.
         sendJson(res,200,{answer:result.answer,propertyId:verifiedProspect.propertyId});
         return;

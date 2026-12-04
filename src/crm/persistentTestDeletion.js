@@ -1,6 +1,8 @@
 "use strict";
-const {archiveReleaseBlocker}=
-  require("./archiveReleaseSafety");
+const {
+  archiveReleaseBlocker,
+  coordinatedCleanupEnabled
+}=require("./archiveReleaseSafety");
 
 
 const crypto=require("crypto");
@@ -66,7 +68,8 @@ async function previewPersistentDeletion(
   // Reject remaining automated or external dependencies.
   // Closed manual appointments and their receipts are
   // supported by the existing deletion inventory.
-  if(preview.counts.tasks){
+  if(preview.counts.tasks &&
+     !coordinatedCleanupEnabled()){
     blockers.push(
       "Existing automation tasks require review"
     );

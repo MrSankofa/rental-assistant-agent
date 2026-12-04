@@ -351,6 +351,8 @@ async function changeArchiveState(
 
   const updated={
     ...e,
+    sessionEpoch:
+      crypto.randomBytes(16).toString("hex"),
     archivedAt:archiving?timestamp:null,
     archivedBy:archiving?actor:null,
     archiveReason:archiving?reason:"",
