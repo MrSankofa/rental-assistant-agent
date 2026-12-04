@@ -434,7 +434,8 @@ async function handleOwnerProspectRoute({
 
       // Initial production release permits name corrections
       // only. Recipient identities must remain unchanged.
-      if (live && (
+      if (live &&
+          env.PHASE26_FULL_CONTACT_EDIT_ENABLED!=="true" && (
         Object.hasOwn(body,"email") ||
         Object.hasOwn(body,"phone")
       )) {

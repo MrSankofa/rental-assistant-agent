@@ -1406,6 +1406,7 @@ q("restoreProspectForm").addEventListener(
 let ownerContactSelection = null;
 let ownerProspectsAvailable = false;
 let ownerProspectsLive = false;
+let ownerFullContactEdit = false;
 let ownerContactLoadSequence = 0;
 
 function ownerProspectMessage(value) {
@@ -1433,7 +1434,15 @@ function ownerProspectAvailability(data) {
   q("ownerLiveGuidance").hidden = !ownerProspectsLive;
 
   q("ownerProspectPhone").disabled = !ownerProspectsLive;
-  q("ownerEditEmail").disabled = ownerProspectsLive;
+  ownerFullContactEdit =
+    ownerProspectsLive &&
+    data.fullContactEditEnabled===true;
+
+  q("ownerEditEmail").disabled =
+    ownerProspectsLive && !ownerFullContactEdit;
+
+  q("ownerEditPhone").disabled =
+    !ownerFullContactEdit;
 
   q("ownerRecordingLabel").textContent = ownerProspectsLive
     ? "I confirm I am authorized to record this rental inquiry."
@@ -1626,8 +1635,11 @@ q("ownerEditContactForm").addEventListener(
 
     const body = {
       name:q("ownerEditName").value.trim(),
-      ...(!ownerProspectsLive ? {
+      ...(!ownerProspectsLive || ownerFullContactEdit ? {
         email:q("ownerEditEmail").value.trim()
+      } : {}),
+      ...(ownerFullContactEdit ? {
+        phone:q("ownerEditPhone").value.trim()
       } : {}),
       expectedVersion: ownerContactSelection.version,
       confirmed:q("ownerEditConfirmed").checked

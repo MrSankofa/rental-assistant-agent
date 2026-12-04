@@ -328,6 +328,10 @@ const server = http.createServer(async (req, res) => {
         dashboard.prospectArchiveEnabled =
           prospectArchiveEnabled(process.env);
 
+        dashboard.fullContactEditEnabled =
+          dashboard.ownerProspectsEnabled===true &&
+          process.env.PHASE26_FULL_CONTACT_EDIT_ENABLED==="true";
+
         dashboard.rentalInventoryEnabled =
           inventoryRoutes.enabled(process.env,crm);
         dashboard.leaseOwnerWorkflowEnabled = leaseWorkflowEnabled;
