@@ -2105,7 +2105,28 @@ function composeCustomMessage(base,recipient,link){
     prospectLink:link || "{{prospectLink}}"
   };
 
-  let result=base.replace(
+  // Replace only standalone generic URLs before
+  // resolving personalized template placeholders.
+  let prepared=base;
+
+  if(link){
+    prepared=prepared.replaceAll(
+      brandedAgentLink,
+      (match,offset,source)=>{
+        const next=source.charAt(
+          offset+match.length
+        );
+
+        if(next && /[A-Za-z0-9_#?/%=&-]/.test(next)){
+          return match;
+        }
+
+        return link;
+      }
+    );
+  }
+
+  let result=prepared.replace(
     /\{\{(firstName|fullName|propertyName|unitName|agentLink|prospectLink)\}\}/g,
     (match,key)=>values[key] || match
   );
@@ -2124,9 +2145,15 @@ function composeCustomMessage(base,recipient,link){
   }
 
   if(link){
-    result=result.replaceAll(
-      brandedAgentLink,link
-    );
+    const privateLinks=result.match(
+      /https:\/\/[^\s<>"']+\/#resume=[A-Za-z0-9_-]+/g
+    ) || [];
+
+    if(privateLinks.some(value=>value!==link)){
+      throw Error(
+        "Message contains a different private link. Prepare a fresh response."
+      );
+    }
 
     if(!result.includes(link)){
       result=result.trim()+"\n\n"+link;
