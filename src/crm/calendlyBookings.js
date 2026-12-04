@@ -43,7 +43,10 @@ async function matchedEngagement(crm, event) {
       engagement.targetId !== event.propertyId ||
       engagement.archivedAt ||
       (engagement.scope && engagement.scope !== crm.scope) ||
-      engagement.stage !== "TOUR_OFFERED") return null;
+      engagement.stage !== "TOUR_OFFERED" ||
+      (engagement.activeTourBookingId &&
+       engagement.activeTourBookingId !==
+         bookingId(event.inviteeId))) return null;
 
   const contactRow = await crm.store.get("contacts", engagement.contactId);
   if (!contactRow ||
@@ -126,7 +129,9 @@ async function processBooking(crm, event) {
           ? await crm.store.get("engagements", booking.engagementId)
           : null;
 
-        if (currentEngagement?.value.stage !== "TOUR_SCHEDULED") {
+        if (currentEngagement?.value.stage !== "TOUR_SCHEDULED" ||
+            (currentEngagement.value.activeTourBookingId &&
+             currentEngagement.value.activeTourBookingId !== id)) {
           return { status: "duplicate" };
         }
 
@@ -134,7 +139,7 @@ async function processBooking(crm, event) {
         // cancellation was marked completed. Repair the stage.
         await crm.transition(
           booking.engagementId,
-          { stage: "TOUR_CANCELLED" },
+          { stage: "TOUR_CANCELLED", bookingId: id },
           "calendar-verified"
         );
 
@@ -151,11 +156,30 @@ async function processBooking(crm, event) {
 
       const stage = engagement?.value.stage;
 
+      const differentActiveBooking =
+        engagement?.value.activeTourBookingId &&
+        engagement.value.activeTourBookingId !== id;
+
+      if (differentActiveBooking) {
+        try {
+          await crm.store.replace("bookings", id, {
+            ...booking,
+            crmSyncStatus: "completed",
+            updatedAt: new Date().toISOString()
+          }, row.version);
+
+          return { status: "duplicate" };
+        } catch (error) {
+          if (!(error instanceof StoreConflict)) throw error;
+          continue;
+        }
+      }
+
       if (stage === "TOUR_SCHEDULED") {
         try {
           await crm.transition(
             booking.engagementId,
-            { stage: "TOUR_CANCELLED" },
+            { stage: "TOUR_CANCELLED", bookingId: id },
             "calendar-verified"
           );
         } catch (error) {
@@ -245,6 +269,11 @@ async function processBooking(crm, event) {
       "engagements", booking.engagementId
     );
 
+    if (engagement?.value.activeTourBookingId &&
+        engagement.value.activeTourBookingId !== id) {
+      return { status: "requires-review" };
+    }
+
     if (engagement?.value.stage === "TOUR_SCHEDULED") {
       if (booking.crmSyncStatus !== "completed") {
         return markSynced();
@@ -261,7 +290,7 @@ async function processBooking(crm, event) {
 
     await crm.transition(
       booking.engagementId,
-      { stage: "TOUR_SCHEDULED" },
+      { stage: "TOUR_SCHEDULED", bookingId: id },
       "calendar-verified"
     );
 
@@ -293,7 +322,7 @@ async function processBooking(crm, event) {
   try {
     await crm.transition(
       match.id,
-      { stage: "TOUR_SCHEDULED" },
+      { stage: "TOUR_SCHEDULED", bookingId: id },
       "calendar-verified"
     );
   } catch (error) {

@@ -1,0 +1,279 @@
+"use strict";
+
+const {CRM}=require("./workflows");
+const {MemoryStore}=require("./storage");
+
+const {
+  manageManualTour
+}=require("./manualTours");
+
+const {
+  processBooking,
+  bookingId
+}=require("./calendlyBookings");
+
+const {
+  planTourReminders
+}=require("./tourReminderPlanner");
+
+const actor="staff:accounts.google.com:123456789";
+
+const now=new Date("2026-12-04T12:00:00Z");
+
+async function fixture(propertyId="virginia"){
+  const crm=new CRM(
+    new MemoryStore(),"rental-staging"
+  );
+
+  const lead=await crm.intake({
+    name:"Fictional Cross Provider",
+    email:"cross-provider@example.test",
+    domain:"rental",
+    targetId:propertyId,
+    preferredChannel:"email",
+    source:"fictional",
+    consent:{
+      recording:true,
+      email:false,
+      sms:false
+    }
+  },{origin:"staff"});
+
+  const engagementId=lead.engagementId;
+
+  await crm.transition(
+    engagementId,
+    {stage:"TOUR_OFFERED"}
+  );
+
+  const inviteeId=
+    "https://api.calendly.com/scheduled_events/"+
+    "cross-test/invitees/cross-invitee";
+
+  const created={
+    type:"created",
+    inviteeId,
+    engagementId,
+    propertyId,
+    email:"cross-provider@example.test",
+    startsAt:"2026-12-10T23:00:00Z",
+    endsAt:"2026-12-10T23:30:00Z"
+  };
+
+  const canceled={
+    type:"canceled",
+    inviteeId
+  };
+
+  async function manual(action="schedule",fields={}){
+    const row=await crm.store.get(
+      "engagements",engagementId
+    );
+
+    return manageManualTour(
+      crm,engagementId,{
+        action,
+        confirmed:true,
+        expectedVersion:row.version,
+        requestId:require("crypto").randomUUID(),
+        ...(action==="schedule"
+          ?{
+            startsAt:"2026-12-11T23:00:00Z",
+            endsAt:"2026-12-11T23:30:00Z",
+            source:"phone"
+          }:{}),
+        ...fields
+      },{actor,now}
+    );
+  }
+
+  return {
+    crm,
+    engagementId,
+    created,
+    canceled,
+    manual
+  };
+}
+
+describe.each(["virginia","ziegler"])(
+  "Cross-provider safety: %s",propertyId=>{
+
+    test("Calendly booking claims appointment ownership",async()=>{
+      const f=await fixture(propertyId);
+
+      await processBooking(f.crm,f.created);
+
+      const e=await f.crm.history(f.engagementId);
+
+      expect(e.stage).toBe("TOUR_SCHEDULED");
+
+      expect(e.activeTourBookingId)
+        .toBe(bookingId(f.created.inviteeId));
+    });
+
+    test("Calendly cancellation releases ownership",async()=>{
+      const f=await fixture(propertyId);
+
+      await processBooking(f.crm,f.created);
+      await processBooking(f.crm,f.canceled);
+
+      const e=await f.crm.history(f.engagementId);
+
+      expect(e.stage).toBe("TOUR_CANCELLED");
+      expect(e.activeTourBookingId).toBeNull();
+    });
+
+    test("old cancellation cannot cancel a replacement manual tour",async()=>{
+      const f=await fixture(propertyId);
+
+      await processBooking(f.crm,f.created);
+      await processBooking(f.crm,f.canceled);
+
+      const manual=await f.manual();
+
+      await processBooking(f.crm,f.canceled);
+
+      const e=await f.crm.history(f.engagementId);
+
+      expect(e.stage).toBe("TOUR_SCHEDULED");
+
+      expect(e.activeTourBookingId)
+        .toBe(manual.bookingId);
+    });
+
+    test("pending cancellation cannot rewind a newer manual booking",async()=>{
+      const f=await fixture(propertyId);
+
+      await processBooking(f.crm,f.created);
+      await processBooking(f.crm,f.canceled);
+
+      const manual=await f.manual();
+
+      const id=bookingId(f.created.inviteeId);
+
+      const row=await f.crm.store.get(
+        "bookings",id
+      );
+
+      await f.crm.store.replace(
+        "bookings",id,{
+          ...row.value,
+          crmSyncStatus:"pending"
+        },row.version
+      );
+
+      await processBooking(f.crm,f.canceled);
+
+      const e=await f.crm.history(f.engagementId);
+
+      expect(e.stage).toBe("TOUR_SCHEDULED");
+
+      expect(e.activeTourBookingId)
+        .toBe(manual.bookingId);
+    });
+
+    test("manual scheduling rejects active Calendly tour",async()=>{
+      const f=await fixture(propertyId);
+
+      await processBooking(f.crm,f.created);
+
+      await expect(f.manual())
+        .rejects.toHaveProperty("status",409);
+    });
+
+    test("manual cancellation releases ownership",async()=>{
+      const f=await fixture(propertyId);
+      const manual=await f.manual();
+
+      await f.manual("cancel",{
+        bookingId:manual.bookingId
+      });
+
+      const e=await f.crm.history(f.engagementId);
+
+      expect(e.activeTourBookingId).toBeNull();
+      expect(e.stage).toBe("TOUR_CANCELLED");
+    });
+
+    test("manual appointment does not activate Calendly reminders",async()=>{
+      const f=await fixture(propertyId);
+
+      await f.manual();
+
+      const e=await f.crm.history(f.engagementId);
+
+      const bookings=await f.crm.store.list(
+        "bookings",100
+      );
+
+      expect(planTourReminders(
+        [e],bookings,{
+          now:new Date("2026-12-10T12:00:00Z")
+        }
+      )).toEqual([]);
+    });
+
+    test("calendar workflow cannot take over manual ownership",async()=>{
+      const f=await fixture(propertyId);
+      const manual=await f.manual();
+
+      await expect(f.crm.transition(
+        f.engagementId,
+        {
+          stage:"TOUR_CANCELLED",
+          bookingId:bookingId(f.created.inviteeId)
+        },
+        "calendar-verified"
+      )).rejects.toHaveProperty("status",409);
+
+      const e=await f.crm.history(f.engagementId);
+
+      expect(e.activeTourBookingId)
+        .toBe(manual.bookingId);
+    });
+  }
+);
+
+test("manual reschedule preserves booking ownership",async()=>{
+  const f=await fixture();
+
+  const initial=await f.manual();
+
+  await f.manual("reschedule",{
+    bookingId:initial.bookingId,
+    startsAt:"2026-12-12T23:00:00Z",
+    endsAt:"2026-12-12T23:30:00Z"
+  });
+
+  const e=await f.crm.history(f.engagementId);
+
+  expect(e.activeTourBookingId)
+    .toBe(initial.bookingId);
+
+  expect(e.stage).toBe("TOUR_SCHEDULED");
+});
+
+test("manual audits retain standard audit metadata",async()=>{
+  const f=await fixture();
+  await f.manual();
+
+  const audits=await f.crm.store.list(
+    "audits",100
+  );
+
+  const audit=audits.find(
+    a=>a.type==="manual-tour-schedule"
+  );
+
+  expect(audit).toMatchObject({
+    entityId:f.engagementId,
+    scope:"rental-staging",
+    actor,
+    details:{
+      nextStage:"TOUR_SCHEDULED"
+    }
+  });
+
+  expect(audit.at).toBe(now.toISOString());
+});

@@ -258,7 +258,8 @@ async function manageManualTour(
   if(input.action==="schedule"){
 
     if(!SCHEDULABLE_STAGES.has(engagement.stage) ||
-       active.length!==0){
+       active.length!==0 ||
+       engagement.activeTourBookingId){
       throw fail(409,"Prospect already has a tour or requires review");
     }
 
@@ -310,7 +311,9 @@ async function manageManualTour(
        current.value.crmSyncStatus!=="completed" ||
        engagement.stage!=="TOUR_SCHEDULED" ||
        active.length!==1 ||
-       active[0].id!==input.bookingId){
+       active[0].id!==input.bookingId ||
+       (engagement.activeTourBookingId &&
+        engagement.activeTourBookingId!==input.bookingId)){
       throw fail(409,"Appointment requires staff review");
     }
 
@@ -364,6 +367,15 @@ async function manageManualTour(
   const audit={
     id:auditId,
     action:"manual-tour-"+input.action,
+    type:"manual-tour-"+input.action,
+    scope:crm.scope,
+    entityId:engagementId,
+    at:timestamp,
+    details:{
+      bookingId:booking.id,
+      previousStage:engagement.stage,
+      nextStage
+    },
     actor,
     engagementId,
     contactId:engagement.contactId,
@@ -395,6 +407,9 @@ async function manageManualTour(
       value:{
         ...engagement,
         stage:nextStage,
+        activeTourBookingId:
+          booking.status==="scheduled"
+            ?booking.id:null,
         history:[
           ...(engagement.history || []),
           ...(nextStage!==engagement.stage

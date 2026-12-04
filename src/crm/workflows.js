@@ -233,6 +233,37 @@ class CRM {
    const row=await this.store.get("engagements",engagementId);
    if(!row) throw Object.assign(new Error("Not found"),{status:404});
    const e=row.value;
+
+   // Verify booking ownership on every optimistic
+   // concurrency retry, not merely before transition.
+   if(actor==="calendar-verified" &&
+      e.activeTourBookingId &&
+      e.activeTourBookingId!==input.bookingId){
+     throw Object.assign(
+       new Error("Tour booking ownership conflict"),
+       {status:409}
+     );
+   }
+
+   if(actor==="calendar-verified" &&
+      typeof input.bookingId==="string"){
+     const bookingRow=await this.store.get(
+       "bookings",input.bookingId
+     );
+
+     const booking=bookingRow?.value;
+
+     if(!booking ||
+        booking.provider!=="calendly" ||
+        booking.engagementId!==engagementId ||
+        booking.propertyId!==e.targetId){
+       throw Object.assign(
+         new Error("Invalid booking ownership"),
+         {status:409}
+       );
+     }
+   }
+
    const transitions=e.domain==="rental"?NEXT_RENTAL:NEXT_COMMUNITY;
    if(!(transitions[e.stage] || []).includes(target)) throw Object.assign(new Error("Invalid stage transition"),{status:409});
    if(STAFF_REQUIRED.has(target)&&
@@ -265,6 +296,17 @@ class CRM {
        e.handoff,e.application,target,input.handoff,now
      );
    }
+   if(actor==="calendar-verified" &&
+      input.bookingId &&
+      target==="TOUR_SCHEDULED"){
+     e.activeTourBookingId=input.bookingId;
+   }
+
+   if(["TOUR_CANCELLED","TOUR_COMPLETED",
+       "NO_SHOW","WITHDRAWN"].includes(target)){
+     e.activeTourBookingId=null;
+   }
+
    e.stage=target;e.updatedAt=now;e.nextAction=safeText(input.nextAction,200);
    e.nextActionOwner=e.nextAction?"staff":"";e.nextActionAt=e.nextAction?now:null;
    try{
