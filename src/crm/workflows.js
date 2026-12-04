@@ -234,6 +234,13 @@ class CRM {
    if(!row) throw Object.assign(new Error("Not found"),{status:404});
    const e=row.value;
 
+   if(e.archivedAt){
+     throw Object.assign(
+       new Error("Restore archived prospect before updating"),
+       {status:409}
+     );
+   }
+
    // Verify booking ownership on every optimistic
    // concurrency retry, not merely before transition.
    if(actor==="calendar-verified" &&
@@ -319,7 +326,15 @@ class CRM {
  }
  async createTask(input,actor="staff") {
    const engagementId=requireText(input.engagementId,90);
-   await this.history(engagementId);
+   const engagement=await this.history(engagementId);
+
+   if(engagement.archivedAt){
+     throw Object.assign(
+       new Error("Archived prospect cannot receive new tasks"),
+       {status:409}
+     );
+   }
+
    const dueAt=requireText(input.dueAt,40);
    if(!Number.isFinite(Date.parse(dueAt))) throw Object.assign(new Error("Invalid due date"),{status:400});
    const task={id:id(),engagementId,summary:requireText(input.summary,200),dueAt,
@@ -333,6 +348,20 @@ class CRM {
   const row=await this.store.get("tasks",taskId);
   if(!row) throw Object.assign(new Error("Task not found"),{status:404});
   const task=row.value;
+
+  if(action!=="cancel"){
+    const engagement=await this.history(
+      task.engagementId
+    );
+
+    if(engagement.archivedAt){
+      throw Object.assign(
+        new Error("Archived prospect task cannot be activated"),
+        {status:409}
+      );
+    }
+  }
+
   if(task.status==="completed"||task.status==="cancelled") throw Object.assign(new Error("Task already closed"),{status:409});
   if(action==="complete"&&!task.approved) throw Object.assign(new Error("Approve first"),{status:403});
   task.approved=action==="approve"?true:task.approved;

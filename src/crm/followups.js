@@ -37,7 +37,8 @@ async function generateFollowupTasks(crm, { now = new Date(), scope = crm.scope 
     results.inspected++;
     const policy = engagement.domain === "rental" ? POLICIES[engagement.stage] : null;
     const changed = time(engagement.updatedAt || engagement.createdAt);
-    if (!policy || !Number.isFinite(changed) ||
+    if (engagement.archivedAt ||
+      !policy || !Number.isFinite(changed) ||
       timestamp < changed + policy.delayHours * 3600000 ||
       !engagement.contactId || !engagement.id) {
       results.skipped++;

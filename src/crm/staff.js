@@ -42,7 +42,15 @@ function legacyAdminEnabled(env) {
 
 function summarizeDashboard(contacts, engagements, tasks, {deliveryMode="disabled", workspace="staging",actionsEnabled=false}={}) {
   const byId = new Map(contacts.map(c => [c.id, c]));
-  const pipeline = engagements.map(e => {
+  const archivedIds=new Set(
+    engagements
+      .filter(e=>e.archivedAt)
+      .map(e=>e.id)
+  );
+
+  const pipeline = engagements
+    .filter(e=>!archivedIds.has(e.id))
+    .map(e => {
     const contact = byId.get(e.contactId);
     return {
       id:e.id, property:e.targetId, interest:e.interest||"", stage:e.stage,
@@ -69,7 +77,9 @@ function summarizeDashboard(contacts, engagements, tasks, {deliveryMode="disable
     },
     pipeline,
     overview:summarizePipeline(pipeline),
-    tasks:tasks.map(t => ({
+    tasks:tasks
+      .filter(t=>!archivedIds.has(t.engagementId))
+      .map(t => ({
       id:t.id,engagementId:t.engagementId,status:t.status,
       summary:t.summary,dueAt:t.dueAt,draft:t.draft||"",
       draftOrigin:t.draftOrigin||"template",deliveryStatus:t.delivery?.status||"not-sent",
