@@ -229,15 +229,738 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
   line-height: 1.5;
   min-height: 1.5em;
 }
+
+/* Staff workspace design system */
+/* Altruistic Development staff workspace */
+:root {
+  --workspace-bg: #f4f6f8;
+  --workspace-surface: #ffffff;
+  --workspace-border: #dce3e9;
+  --workspace-text: #18252c;
+  --workspace-muted: #64748b;
+  --workspace-brand: #163c38;
+  --workspace-accent: #245bd5;
+  --workspace-success: #166534;
+  --workspace-radius: 8px;
+  --workspace-sidebar: 208px;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--workspace-bg);
+  color: var(--workspace-text);
+  font-family: Inter, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+main {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.workspace-shell {
+  display: grid;
+  grid-template-columns: var(--workspace-sidebar)
+    minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.workspace-sidebar {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  box-sizing: border-box;
+  padding: 20px 12px;
+  background: var(--workspace-brand);
+  color: white;
+  overflow-y: auto;
+}
+
+.workspace-brand {
+  padding: 0 10px 22px;
+  border-bottom: 1px solid rgba(255,255,255,.16);
+  margin-bottom: 18px;
+}
+
+.workspace-brand strong {
+  display: block;
+  font-size: 17px;
+  letter-spacing: -.4px;
+}
+
+.workspace-brand small {
+  display: block;
+  color: #b8d1ca;
+  margin-top: 5px;
+  font-size: 11px;
+}
+
+.workspace-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.workspace-nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: #d6e5e0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+.workspace-nav button:hover {
+  background: rgba(255,255,255,.08);
+}
+
+.workspace-nav button[aria-current="page"] {
+  background: rgba(255,255,255,.15);
+  color: white;
+  font-weight: 650;
+}
+
+.workspace-nav svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+
+.workspace-content {
+  min-width: 0;
+  padding: 18px 24px 28px;
+}
+
+.workspace-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.workspace-topbar h1 {
+  font-size: 21px;
+  margin: 0;
+  letter-spacing: -.5px;
+}
+
+.workspace-page-description {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--workspace-muted);
+}
+
+.workspace-toolbar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.workspace-status {
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+
+.workspace-status p {
+  margin: 4px 0;
+}
+
+.workspace-panel {
+  min-width: 0;
+}
+
+.workspace-panel[hidden],
+[hidden] {
+  display: none !important;
+}
+
+.workspace-panel section {
+  margin: 0 0 12px;
+  padding: 14px;
+  border-radius: var(--workspace-radius);
+  border-color: var(--workspace-border);
+  box-shadow: 0 1px 2px rgba(20,40,50,.025);
+}
+
+.workspace-panel h2 {
+  font-size: 16px;
+  margin: 0 0 10px;
+  letter-spacing: -.2px;
+}
+
+.workspace-panel h3 {
+  font-size: 14px;
+}
+
+.workspace-panel p {
+  margin: 5px 0 10px;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  box-sizing: border-box;
+}
+
+button, select, input:not([type="checkbox"]) {
+  padding: 7px 10px;
+  border-radius: 5px;
+}
+
+button {
+  min-height: 32px;
+  font-weight: 550;
+  background: var(--workspace-accent);
+}
+
+button.workspace-secondary {
+  color: var(--workspace-text);
+  background: white;
+  border: 1px solid var(--workspace-border);
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+input:not([type="checkbox"]),
+select, textarea {
+  border: 1px solid #bac5d0;
+  background: white;
+  color: var(--workspace-text);
+  max-width: 100%;
+}
+
+textarea {
+  padding: 8px;
+  border-radius: 5px;
+  resize: vertical;
+}
+
+#overview {
+  grid-template-columns:
+    repeat(5,minmax(0,1fr));
+  gap: 8px;
+}
+
+.metric {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #f8fafb;
+  border-color: var(--workspace-border);
+}
+
+.metric span {
+  font-size: 11px;
+  color: var(--workspace-muted);
+}
+
+.metric strong {
+  font-size: 24px;
+  line-height: 1.1;
+  margin-top: 6px;
+}
+
+.filters {
+  margin: 8px 0;
+  gap: 8px;
+}
+
+.filters label {
+  font-size: 12px;
+  gap: 3px;
+}
+
+.staff-prospect-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.staff-prospect-card {
+  background: white;
+  border-color: var(--workspace-border);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+
+.staff-prospect-card h3 {
+  margin: 0 0 5px;
+}
+
+.staff-prospect-card p {
+  margin: 3px 0;
+}
+
+.workspace-prospect-actions {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.workspace-prospect-actions button {
+  font-size: 12px;
+  min-height: 29px;
+  padding: 5px 9px;
+}
+
+.workspace-milestone {
+  margin-top: 8px;
+  border-top: 1px solid var(--workspace-border);
+  padding-top: 6px;
+}
+
+.staff-prospect-card .staff-milestone-form {
+  margin-top: 8px;
+  max-width: 640px;
+}
+
+.staff-milestone-form {
+  gap: 6px;
+  min-width: 0;
+  max-width: 640px;
+}
+
+.staff-milestone-form textarea {
+  min-height: 64px;
+}
+
+.staff-task-grid {
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.staff-task-card {
+  padding: 12px;
+  border-radius: 6px;
+  background: #f8fafb;
+}
+
+.staff-task-card h3 {
+  margin: 0 0 6px;
+}
+
+.staff-task-card form {
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.staff-task-card textarea {
+  min-height: 75px;
+}
+
+.communication-controls {
+  max-width: none;
+  gap: 7px;
+}
+
+.communication-controls textarea {
+  min-height: 130px;
+}
+
+.workspace-panel details {
+  margin-top: 6px;
+}
+
+.workspace-panel details summary {
+  font-weight: 550;
+}
+
+.workspace-panel table th,
+.workspace-panel table td {
+  padding: 8px;
+}
+
+.workspace-two-column {
+  display: grid;
+  grid-template-columns:
+    minmax(0,1fr) minmax(0,1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.workspace-two-column section {
+  min-width: 0;
+}
+
+.workspace-section-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+@media (min-width: 1250px) {
+  .workspace-pipeline-layout {
+    display: grid;
+    grid-template-columns:
+      minmax(0, 2fr) minmax(280px, 1fr);
+    gap: 12px;
+    align-items: start;
+  }
+
+  .workspace-pipeline-layout section {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 950px) {
+  :root {
+    --workspace-sidebar: 168px;
+  }
+
+  .workspace-content {
+    padding: 12px;
+  }
+
+  .workspace-two-column {
+    grid-template-columns: 1fr;
+  }
+
+  #overview {
+    grid-template-columns:
+      repeat(3,minmax(0,1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .workspace-shell {
+    display: block;
+  }
+
+  .workspace-sidebar {
+    height: auto;
+    position: sticky;
+    z-index: 20;
+    padding: 8px;
+  }
+
+  .workspace-brand {
+    padding: 2px 5px 7px;
+    margin: 0 0 5px;
+  }
+
+  .workspace-brand small {
+    display: none;
+  }
+
+  .workspace-nav {
+    flex-direction: row;
+    overflow-x: auto;
+  }
+
+  .workspace-nav button {
+    width: auto;
+    flex: none;
+    padding: 7px 9px;
+    font-size: 12px;
+  }
+
+  .workspace-nav svg {
+    display: none;
+  }
+
+  .workspace-content {
+    padding: 10px;
+  }
+
+  #overview {
+    grid-template-columns:
+      repeat(2,minmax(0,1fr));
+  }
+}
+
+/* Compact prospect records and contextual actions. */
+.staff-prospect-card {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  column-gap: 12px;
+  row-gap: 3px;
+  align-items: center;
+  border-left: 3px solid #94a3b8;
+}
+
+.staff-prospect-card[data-prospect-stage="TOUR_SCHEDULED"] {
+  border-left-color: #278456;
+}
+
+.staff-prospect-card[data-prospect-stage="CONTACT_CAPTURED"] {
+  border-left-color: #d97706;
+}
+
+.staff-prospect-card[data-prospect-stage="APPROVED"] {
+  border-left-color: #245bd5;
+}
+
+.staff-prospect-card > h3 {
+  grid-column: 1;
+  font-size: 14px;
+}
+
+.staff-prospect-card > p {
+  grid-column: 1;
+  font-size: 12px;
+}
+
+.staff-prospect-card > details,
+.staff-prospect-card > .workspace-prospect-actions {
+  grid-column: 1 / -1;
+}
+
+.workspace-prospect-actions {
+  margin-top: 4px;
+}
+
+.workspace-milestone {
+  grid-column: 1 / -1;
+}
+
+.workspace-milestone summary {
+  font-size: 12px;
+}
+
+.workspace-pipeline-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.workspace-pipeline-heading h2 {
+  margin: 0;
+}
+
+.workspace-pipeline-heading button {
+  white-space: nowrap;
+}
+
+@media (max-width: 700px) {
+  .staff-prospect-card {
+    grid-template-columns: minmax(0,1fr);
+  }
+
+  .workspace-prospect-actions button {
+    flex: 1 1 auto;
+  }
+}
+
+/* Dense table with a selected-prospect detail panel. */
+.workspace-prospect-layout {
+  display: grid;
+  grid-template-columns:
+    minmax(0,1.3fr) minmax(240px,1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.workspace-table-scroll {
+  overflow-x: auto;
+  min-width: 0;
+  border: 1px solid var(--workspace-border);
+  border-radius: 6px;
+}
+
+.workspace-prospect-table {
+  font-size: 12px;
+  border-collapse: collapse;
+}
+
+.workspace-prospect-table th {
+  background: #f1f5f7;
+  white-space: nowrap;
+  font-size: 11px;
+  color: #526374;
+}
+
+.workspace-prospect-table td {
+  vertical-align: middle;
+}
+
+.workspace-prospect-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.workspace-selected-row {
+  background: #edf4f1;
+}
+
+.workspace-prospect-select {
+  padding: 4px 0;
+  min-height: 24px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: #173f39;
+  font-weight: 650;
+  border-radius: 3px;
+}
+
+.workspace-prospect-select:hover {
+  text-decoration: underline;
+}
+
+.workspace-stage-label {
+  display: inline-block;
+  font-size: 10px;
+  line-height: 1.3;
+  font-weight: 650;
+  padding: 4px 6px;
+  background: #edf1f5;
+  color: #415265;
+  border-radius: 4px;
+}
+
+.workspace-stage-label[data-stage="TOUR_SCHEDULED"] {
+  background: #e1f3e8;
+  color: #166534;
+}
+
+.workspace-stage-label[data-stage="CONTACT_CAPTURED"] {
+  background: #fff3dd;
+  color: #92400e;
+}
+
+.workspace-stage-label[data-stage="APPROVED"] {
+  background: #e6efff;
+  color: #1e40af;
+}
+
+.workspace-prospect-detail {
+  min-width: 0;
+}
+
+.workspace-prospect-detail .staff-prospect-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  background: #fbfcfd;
+}
+
+.workspace-prospect-detail .workspace-prospect-actions {
+  gap: 4px;
+}
+
+.workspace-message-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.workspace-message-tabs button[aria-pressed="true"] {
+  color: white;
+  background: var(--workspace-brand);
+}
+
+.workspace-message-pane section {
+  max-width: 850px;
+}
+
+#personalizedLinkControls {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+#personalizedLinkResult {
+  width: 100%;
+}
+
+#customTemplateBody,
+#customMessageDraft {
+  min-height: 100px;
+}
+
+@media(min-width:1250px) {
+  .workspace-pipeline-layout {
+    grid-template-columns:
+      minmax(0,3fr) minmax(220px,1fr);
+  }
+}
+
+@media(max-width:1100px) {
+  .workspace-prospect-layout {
+    grid-template-columns: minmax(0,1fr);
+  }
+}
+
+@media(max-width:700px) {
+  .workspace-prospect-table td,
+  .workspace-prospect-table th {
+    min-width: 0;
+  }
+
+  .workspace-message-tabs {
+    flex-wrap: wrap;
+  }
+}
+
+/* Hide unrelated owner controls in focused workspaces. */
+.workspace-inactive-control {
+  display: none !important;
+}
+
+.workspace-content {
+  overflow-wrap: anywhere;
+}
+
+.workspace-prospect-table {
+  overflow-wrap: normal;
+}
+
+.workspace-prospect-detail .staff-prospect-card {
+  overflow-wrap: anywhere;
+}
+
+/* Permission-aware workspace empty states. */
+.workspace-empty-state {
+  padding: 24px !important;
+  text-align: center;
+  background: #f8fafc;
+  color: var(--workspace-muted);
+}
+
+.workspace-empty-state h2 {
+  color: var(--workspace-text);
+}
+
+#leaseOwnerSection:not([hidden])
+  + #workspaceLeaseUnavailable {
+  display: none;
+}
+
+.workspace-panel:not([hidden]) {
+  min-height: 64px;
+}
+
 </style></head>
-<body><main>
+<body><main id="staffWorkspaceRoot">
 <header><h1>Rental Assistant | Staff CRM</h1>
 <p class="muted" id="workspaceDescription">Private staff workspace. Loading environment status...</p>
 <p id="newInquiryCount" role="status" aria-live="polite"></p>
 <div class="toolbar"><button id="refresh" type="button">Refresh records</button>
 <button id="generate" type="button">Check due follow-ups</button>
 <span id="message" class="status" role="status" aria-live="polite"></span></div></header>
-<section aria-labelledby="overviewTitle">
+<section id="workspaceOverviewSection" aria-labelledby="overviewTitle">
 <h2 id="overviewTitle">Rental pipeline overview</h2>
 <div id="overview" aria-live="polite"></div>
 </section>
@@ -367,7 +1090,7 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
     <span id="ownerLiveGuidance" hidden>
       Record genuine rental inquiries from external sources.
       Email and phone details may be recorded for new prospects.
-      Existing contacts currently support name corrections only.
+      Use Edit contact to update supported contact information.
     </span>
   </p>
 
@@ -914,7 +1637,7 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
   </div>
 </section>
 
-<section><h2>Prospect pipeline</h2>
+<section id="workspacePipelineSection"><h2>Prospect pipeline</h2>
 <div class="filters">
 <label>Property
 <select id="propertyFilter">
@@ -930,7 +1653,7 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
 <p class="muted" id="filterSummary"></p>
 <div id="prospectCards" class="staff-prospect-grid"></div>
 <div id="legacyPipelineTable" class="scroll"><table><thead><tr><th>Contact</th><th>Property</th><th>Request</th><th>Stage</th><th>Next staff action</th><th>Update</th></tr></thead><tbody id="pipeline"></tbody></table></div></section>
-<section>
+<section id="workspaceTourReviewsSection">
 <h2>Tour reminders and outcome reviews</h2>
 <p class="muted">Read-only scheduling preview from verified Calendly bookings. No reminders are sent and no tasks are written by this preview.</p>
 <div class="scroll">
@@ -940,7 +1663,7 @@ details pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.
 </table>
 </div>
 </section>
-<section><h2>Staff action queue</h2><p class="muted">Review tasks and recorded decisions. This staff workspace does not send email or SMS. Eligible routine email follow-ups are handled by the separate production sender.</p>
+<section id="workspaceTaskSection"><h2>Staff action queue</h2><p class="muted">Review tasks and recorded decisions. This staff workspace does not send email or SMS. Eligible routine email follow-ups are handled by the separate production sender.</p>
 <div id="staffTaskCards" class="staff-task-grid"></div>
 <div id="legacyTaskTable" class="scroll"><table><thead><tr><th>Task</th><th>Due</th><th>Status</th><th>Suggested draft (not sent)</th><th>Review and delivery</th></tr></thead><tbody id="tasks"></tbody></table></div></section>
 <section id="leaseOwnerSection" hidden>
@@ -1328,11 +2051,31 @@ q("manualTourForm").addEventListener(
 
       manualTourPendingRequest=null;
 
-      await loadManualTours();
+      const previousEngagementId=engagementId;
+      const dashboardRefreshed=await reload();
+
+      if(!dashboardRefreshed){
+        manualTourMessage(
+          "Appointment saved, but dashboard refresh failed. "+
+          "Use Refresh records before making another change."
+        );
+        return;
+      }
+
+      const selected=q("manualTourProspect");
+
+      if(Array.from(selected.options).some(
+        option=>option.value===previousEngagementId
+      )){
+        selected.value=previousEngagementId;
+      }
+
+      if(q("manualTourProspect").value===engagementId){
+        await loadManualTours();
+      }
 
       manualTourMessage(
-        "Appointment saved. Refresh records "+
-        "to update the main CRM pipeline."
+        "Appointment saved. Pipeline refreshed."
       );
 
     }catch(error){
@@ -2808,6 +3551,16 @@ async function reload(){
  try{
   const data=await json("/api/staff/dashboard");
   ownerProspectAvailability(data);
+
+  const quickAdd=q("workspaceQuickAddProspect");
+
+  if(quickAdd){
+    quickAdd.hidden=
+      data.ownerProspectsEnabled!==true ||
+      q("ownerProspectSection").hidden ||
+      q("ownerAddProspectPanel").hidden;
+  }
+
   manualTourAvailability(data);
   archiveAvailability(data);
   engagementEditAvailability(data);
@@ -3496,10 +4249,75 @@ async function reload(){
      }
 
      card.append(heading,description,request,details);
-     card.appendChild(cardControls);
+
+     if(data.ownerProspectsEnabled===true){
+
+       const actions=document.createElement("div");
+       actions.className="workspace-prospect-actions";
+
+       const choices=[
+         ["Edit contact","pipeline","ownerEditSelection"],
+         ["Edit inquiry","pipeline","engagementEditSelection"],
+         ["Manage tour","tours","manualTourProspect"],
+         ["Message","messages","personalizedProspectSelect"],
+         ["Archive","archive","archiveProspectSelection"]
+       ];
+
+       for(const [label,workspace,selectionId] of choices){
+
+         const selection=q(selectionId);
+
+         if(!selection ||
+            (selectionId==="manualTourProspect" &&
+             data.manualToursEnabled!==true) ||
+            (selectionId==="engagementEditSelection" &&
+             data.fullContactEditEnabled!==true) ||
+            (selectionId==="personalizedProspectSelect" &&
+             data.personalizedLinksEnabled!==true) ||
+            !Array.from(
+           selection.options
+         ).some(option=>option.value===e.id))continue;
+
+         const action=document.createElement("button");
+
+         action.type="button";
+         action.className="workspace-secondary";
+         action.textContent=label;
+
+         action.addEventListener("click",()=>{
+           openStaffProspectControl(
+             workspace,selectionId,e.id
+           );
+         });
+
+         actions.appendChild(action);
+       }
+
+       card.appendChild(actions);
+     }
+     if(cardControls.childElementCount){
+       const milestone=document.createElement("details");
+       milestone.className="workspace-milestone";
+
+       const milestoneSummary=document.createElement("summary");
+       milestoneSummary.textContent="Manage rental progress";
+
+       milestone.append(
+         milestoneSummary,
+         cardControls
+       );
+
+       card.appendChild(milestone);
+     }
+
+     card.dataset.prospectStage=e.stage;
+     card.dataset.engagementId=e.id;
+
      q("prospectCards").appendChild(card);
    }
   }
+  if(live)renderWorkspaceProspects(filtered);
+
   const reminderRows=q("reminders");
    reminderRows.replaceChildren();
 
@@ -3815,7 +4633,11 @@ async function reload(){
   if(!filtered.length) pipeline.appendChild(Object.assign(document.createElement("tr"),{textContent:"No engagements"}));
   if(!data.tasks.length) tasks.appendChild(Object.assign(document.createElement("tr"),{textContent:"No persistent staff tasks yet"}));
   message("Loaded "+data.pipeline.length+" engagements; showing "+filtered.length+" filtered records");
- }catch(e){message("Unable to load CRM: "+e.message);}
+  return true;
+ }catch(e){
+   message("Unable to load CRM: "+e.message);
+   return false;
+ }
 }
 const LEASE_FIELDS = [
  ["tenantName","Tenant full name"],["tenantPrevAddress","Tenant previous address"],
@@ -4203,5 +5025,607 @@ q("generate").addEventListener("click",async()=>{try{
 if (typeof StaffMessageTemplates !== "undefined") {
   StaffMessageTemplates.mount(document,navigator);
 }
+"use strict";
+
+function initializeStaffWorkspace() {
+  const root=document.getElementById("staffWorkspaceRoot");
+
+  if(!root || root.dataset.workspaceReady)return;
+
+  const byId=id=>document.getElementById(id);
+
+  const definitions=[
+    {
+      id:"pipeline",
+      label:"Pipeline",
+      description:"Manage active inquiries and rental progress."
+    },
+    {
+      id:"tours",
+      label:"Tours",
+      description:"Manage appointments and review outcomes."
+    },
+    {
+      id:"messages",
+      label:"Messages",
+      description:"Prepare responses and personalized invitations."
+    },
+    {
+      id:"properties",
+      label:"Properties",
+      description:"Manage inventory, rental terms and units."
+    },
+    {
+      id:"leases",
+      label:"Leases",
+      description:"Prepare and review lease documents."
+    },
+    {
+      id:"archive",
+      label:"Archive",
+      description:"Review, restore or remove archived inquiries."
+    }
+  ];
+
+  const shell=document.createElement("div");
+  shell.className="workspace-shell";
+
+  const sidebar=document.createElement("aside");
+  sidebar.className="workspace-sidebar";
+
+  const brand=document.createElement("div");
+  brand.className="workspace-brand";
+
+  const title=document.createElement("strong");
+  title.textContent="Rental Assistant";
+
+  const subtitle=document.createElement("small");
+  subtitle.textContent="Altruistic Development";
+
+  brand.append(title,subtitle);
+
+  const nav=document.createElement("nav");
+  nav.className="workspace-nav";
+  nav.setAttribute("aria-label","Staff workspaces");
+
+  sidebar.append(brand,nav);
+
+  const content=document.createElement("div");
+  content.className="workspace-content";
+
+  const topbar=document.createElement("div");
+  topbar.className="workspace-topbar";
+
+  const pageTitle=document.createElement("div");
+
+  const heading=document.createElement("h1");
+  heading.id="workspacePageTitle";
+  heading.tabIndex=-1;
+
+  const description=document.createElement("p");
+  description.className="workspace-page-description";
+
+  pageTitle.append(heading,description);
+
+  const oldHeader=root.querySelector("header");
+  const toolbar=oldHeader.querySelector(".toolbar");
+  toolbar.classList.add("workspace-toolbar");
+
+  const status=document.createElement("div");
+  status.className="workspace-status";
+
+  const environment=document.createElement("details");
+
+  const environmentSummary=document.createElement("summary");
+  environmentSummary.textContent="Workspace status";
+
+  environment.append(
+    environmentSummary,
+    byId("workspaceDescription")
+  );
+
+  status.append(
+    byId("newInquiryCount"),
+    environment
+  );
+
+  topbar.append(pageTitle,toolbar);
+  content.append(topbar,status);
+
+  const panels={};
+  const buttons={};
+
+  for(const item of definitions){
+    const button=document.createElement("button");
+
+    button.type="button";
+    button.textContent=item.label;
+    button.dataset.workspaceTarget=item.id;
+
+    button.setAttribute(
+      "aria-controls","workspace-"+item.id
+    );
+
+    const panel=document.createElement("div");
+
+    panel.id="workspace-"+item.id;
+    panel.className="workspace-panel";
+    panel.hidden=true;
+
+    panels[item.id]=panel;
+    buttons[item.id]=button;
+
+    nav.appendChild(button);
+    content.appendChild(panel);
+
+    button.addEventListener("click",()=>{
+      showWorkspace(item.id,true);
+    });
+  }
+
+  function showWorkspace(id,focus=false){
+    const item=definitions.find(x=>x.id===id);
+
+    if(!item)return;
+
+    for(const key of Object.keys(panels)){
+      panels[key].hidden=key!==id;
+
+      if(key===id){
+        buttons[key].setAttribute(
+          "aria-current","page"
+        );
+      }else{
+        buttons[key].removeAttribute(
+          "aria-current"
+        );
+      }
+    }
+
+    heading.textContent=item.label;
+    description.textContent=item.description;
+
+    root.dataset.activeWorkspace=id;
+
+    if(focus)heading.focus();
+  }
+
+  const pipelineSection=byId("workspacePipelineSection");
+  const pipelineHeading=pipelineSection.querySelector("h2");
+
+  const pipelineHeader=document.createElement("div");
+  pipelineHeader.className="workspace-pipeline-heading";
+
+  const addProspect=document.createElement("button");
+
+  addProspect.id="workspaceQuickAddProspect";
+  addProspect.type="button";
+  addProspect.textContent="+ Add prospect";
+  addProspect.hidden=true;
+
+  pipelineSection.prepend(pipelineHeader);
+
+  pipelineHeader.append(
+    pipelineHeading,
+    addProspect
+  );
+
+  addProspect.addEventListener("click",()=>{
+    const owner=byId("ownerProspectSection");
+    const form=byId("ownerAddProspectPanel");
+
+    if(owner.hidden || form.hidden)return;
+
+    navigate("pipeline");
+
+    form.open=true;
+
+    byId("ownerProspectName").focus();
+
+    form.scrollIntoView({
+      block:"nearest"
+    });
+  });
+
+  const pipelineLayout=document.createElement("div");
+  pipelineLayout.className="workspace-pipeline-layout";
+
+  const pipelineMain=document.createElement("div");
+  const pipelineSide=document.createElement("div");
+
+  const ownerSection=byId("ownerProspectSection");
+
+  if(!ownerSection){
+    throw Error("Missing prospect management section");
+  }
+
+  pipelineMain.append(
+    byId("workspacePipelineSection"),
+    ownerSection
+  );
+
+  pipelineSide.append(
+    byId("workspaceTaskSection")
+  );
+
+  pipelineLayout.append(pipelineMain,pipelineSide);
+
+  panels.pipeline.append(
+    byId("workspaceOverviewSection"),
+    pipelineLayout
+  );
+
+  panels.tours.append(
+    byId("workspaceTourReviewsSection")
+  );
+
+  const messageLayout=document.createElement("div");
+  messageLayout.className="workspace-two-column";
+
+  messageLayout.append(
+    byId("customCommunicationSection"),
+    byId("communicationCenter")
+  );
+
+  panels.messages.append(messageLayout);
+
+  panels.properties.append(
+    byId("rentalInventorySection"),
+    byId("applicationLinkSection"),
+    byId("expandedPropertySection")
+  );
+
+  const leaseSection=byId("leaseOwnerSection");
+
+  const leaseUnavailable=document.createElement("section");
+  leaseUnavailable.id="workspaceLeaseUnavailable";
+  leaseUnavailable.className="workspace-empty-state";
+
+  const leaseHeading=document.createElement("h2");
+  leaseHeading.textContent="Lease preparation unavailable";
+
+  const leaseDescription=document.createElement("p");
+  leaseDescription.textContent=
+    "Lease preparation is not enabled in this workspace.";
+
+  leaseUnavailable.append(
+    leaseHeading,leaseDescription
+  );
+
+  panels.leases.append(
+    leaseSection,
+    leaseUnavailable
+  );
+
+  // Keep the existing feature-gated parent section
+  // in place. Move its controls only when selected.
+  const ownerHome=pipelineMain;
+
+  const originalShowWorkspace=showWorkspace;
+
+  function navigate(id,focus=false){
+    const tours=byId("manualTourPanel");
+
+    const archive=byId("prospectArchivePanel");
+
+    if(id==="tours" || id==="archive"){
+      panels[id].prepend(ownerSection);
+
+      for(const detail of ownerSection.querySelectorAll(
+        ":scope > details"
+      )){
+        const relevant=(
+          id==="tours"
+            ?detail===tours
+            :detail===archive
+        );
+
+        detail.open=relevant;
+
+        detail.classList.toggle(
+          "workspace-inactive-control",
+          !relevant
+        );
+      }
+    }else{
+      ownerHome.appendChild(ownerSection);
+
+      for(const detail of ownerSection.querySelectorAll(
+        ":scope > details"
+      )){
+        detail.classList.remove(
+          "workspace-inactive-control"
+        );
+      }
+    }
+
+    originalShowWorkspace(id,focus);
+  }
+
+  for(const item of definitions){
+    // Replace the initial handler so navigation also
+    // preserves the feature-gated owner controls.
+    const previous=buttons[item.id];
+
+    const replacement=previous.cloneNode(true);
+
+    previous.replaceWith(replacement);
+
+    buttons[item.id]=replacement;
+
+    replacement.addEventListener("click",()=>{
+      navigate(item.id,true);
+    });
+  }
+
+  oldHeader.remove();
+
+  shell.append(sidebar,content);
+  root.appendChild(shell);
+
+  root.dataset.workspaceReady="true";
+
+  window.staffWorkspaceNavigate=navigate;
+
+  navigate("pipeline");
+}
+
+function openStaffProspectControl(
+  workspace,selectionId,engagementId
+){
+  window.staffWorkspaceNavigate?.(workspace);
+
+  if(workspace==="messages"){
+    window.staffWorkspaceSelectMessage?.(0);
+  }
+
+  const selection=document.getElementById(
+    selectionId
+  );
+
+  if(!selection ||
+     selection.closest("[hidden]") ||
+     !Array.from(
+    selection.options
+  ).some(option=>option.value===engagementId)){
+    message("This action is not currently available.");
+    return;
+  }
+
+  const details=selection.closest("details");
+
+  if(details)details.open=true;
+
+  selection.value=engagementId;
+
+  selection.dispatchEvent(new Event(
+    "change",{bubbles:true}
+  ));
+
+  const loaders={
+    ownerEditSelection:"ownerLoadContact",
+    engagementEditSelection:"engagementEditLoad"
+  };
+
+  if(loaders[selectionId]){
+    document.getElementById(
+      loaders[selectionId]
+    )?.click();
+  }
+
+  selection.focus();
+
+  selection.scrollIntoView({
+    block:"nearest",
+    behavior:"instant"
+  });
+}
+
+
+let workspaceSelectedProspect=null;
+
+function renderWorkspaceProspects(entries){
+  const container=document.getElementById("prospectCards");
+
+  const cards=Array.from(
+    container.querySelectorAll(
+      ".staff-prospect-card"
+    )
+  );
+
+  if(!cards.length){
+    workspaceSelectedProspect=null;
+    return;
+  }
+
+  const available=new Map(
+    cards.map(card=>[
+      card.dataset.engagementId,card
+    ])
+  );
+
+  const prospects=entries.filter(
+    entry=>available.has(entry.id)
+  );
+
+  if(!available.has(workspaceSelectedProspect)){
+    workspaceSelectedProspect=prospects[0]?.id;
+  }
+
+  const layout=document.createElement("div");
+  layout.className="workspace-prospect-layout";
+
+  const list=document.createElement("div");
+  list.className="workspace-table-scroll";
+
+  const table=document.createElement("table");
+  table.className="workspace-prospect-table";
+
+  const head=table.createTHead();
+  const headings=head.insertRow();
+
+  for(const value of [
+    "Prospect","Property","Stage"
+  ]){
+    const th=document.createElement("th");
+    th.scope="col";
+    th.textContent=value;
+    headings.appendChild(th);
+  }
+
+  const body=table.createTBody();
+
+  const detail=document.createElement("aside");
+  detail.className="workspace-prospect-detail";
+  detail.setAttribute(
+    "aria-label","Selected prospect details"
+  );
+
+  const selectionButtons=new Map();
+
+  function selectProspect(id){
+
+    if(!available.has(id))return;
+
+    workspaceSelectedProspect=id;
+
+    for(const [key,button] of selectionButtons){
+      button.setAttribute(
+        "aria-pressed",String(key===id)
+      );
+
+      button.closest("tr").classList.toggle(
+        "workspace-selected-row",key===id
+      );
+    }
+
+    // Move the original card; do not clone it.
+    // Existing event listeners remain attached.
+    detail.replaceChildren(available.get(id));
+  }
+
+  for(const entry of prospects){
+
+    const row=body.insertRow();
+
+    const contact=row.insertCell();
+
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="workspace-prospect-select";
+    button.textContent=
+      entry.contact?.name || "Unknown prospect";
+
+    button.setAttribute(
+      "aria-pressed","false"
+    );
+
+    selectionButtons.set(entry.id,button);
+
+    button.addEventListener("click",()=>{
+      selectProspect(entry.id);
+    });
+
+    contact.appendChild(button);
+
+    const property=row.insertCell();
+    property.textContent=propertyName(entry.property);
+
+    const stage=row.insertCell();
+
+    const stageLabel=document.createElement("span");
+    stageLabel.className="workspace-stage-label";
+    stageLabel.dataset.stage=entry.stage;
+
+    stageLabel.textContent=
+      entry.stage.replaceAll("_"," ");
+
+    stage.appendChild(stageLabel);
+  }
+
+  list.appendChild(table);
+  layout.append(list,detail);
+
+  container.replaceChildren(layout);
+
+  selectProspect(workspaceSelectedProspect);
+}
+
+function initializeWorkspaceMessages(){
+
+  const custom=document.getElementById(
+    "customCommunicationSection"
+  );
+
+  const builtIn=document.getElementById(
+    "communicationCenter"
+  );
+
+  const parent=custom.parentElement;
+
+  if(parent.dataset.messageWorkspaceReady)return;
+
+  parent.dataset.messageWorkspaceReady="true";
+
+  const tabs=document.createElement("div");
+  tabs.className="workspace-message-tabs";
+
+  const definitions=[
+    ["Personalized responses",custom],
+    ["Standard templates",builtIn]
+  ];
+
+  const panes=[];
+  const buttons=[];
+
+  for(const [label,section] of definitions){
+
+    const pane=document.createElement("div");
+    pane.className="workspace-message-pane";
+    pane.appendChild(section);
+
+    const button=document.createElement("button");
+    button.type="button";
+    button.textContent=label;
+
+    button.className="workspace-secondary";
+
+    panes.push(pane);
+    buttons.push(button);
+    tabs.appendChild(button);
+  }
+
+  function select(index){
+
+    // Respect the existing feature-gated section.
+    if(index===0 && custom.hidden){
+      index=1;
+    }
+
+    panes.forEach((pane,i)=>{
+      pane.hidden=i!==index;
+
+      buttons[i].setAttribute(
+        "aria-pressed",String(i===index)
+      );
+    });
+  }
+
+  buttons.forEach((button,index)=>{
+    button.addEventListener("click",()=>{
+      select(index);
+    });
+  });
+
+  parent.classList.remove("workspace-two-column");
+  parent.replaceChildren(tabs,...panes);
+
+  select(1);
+
+  window.staffWorkspaceSelectMessage=select;
+}
+
+initializeStaffWorkspace();
+initializeWorkspaceMessages();
 reload();
 </script></body></html>

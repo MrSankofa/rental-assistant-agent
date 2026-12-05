@@ -11,17 +11,26 @@ const html = read("public/staff.html");
 const server = read("server.js");
 
 describe("Staff Communication Center", () => {
-  test("adds the center before the prospect pipeline", () => {
-    const start = html.indexOf(
+  test("communication and pipeline have dedicated workspaces", () => {
+    expect(html).toContain(
       'id="communicationCenter"'
     );
 
-    const pipeline = html.indexOf(
-      "<section><h2>Prospect pipeline</h2>"
+    expect(html).toContain(
+      'id="workspacePipelineSection"'
     );
 
-    expect(start).toBeGreaterThan(-1);
-    expect(pipeline).toBeGreaterThan(start);
+    expect(html).toContain(
+      'panels.messages.append(messageLayout)'
+    );
+
+    expect(html).toContain(
+      'byId("communicationCenter")'
+    );
+
+    expect(html).toContain(
+      'panels.pipeline.append('
+    );
   });
 
   test.each([
