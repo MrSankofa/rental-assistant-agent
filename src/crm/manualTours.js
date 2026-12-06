@@ -12,6 +12,7 @@ const fail=(status,message)=>
   Object.assign(Error(message),{status});
 
 const ACTIONS=new Set([
+  "record-completed",
   "schedule",
   "reschedule",
   "cancel",
@@ -68,7 +69,7 @@ function authorize(crm,actor){
   }
 }
 
-function validateTime(input,now){
+function validateTime(input,now,{historical=false}={}){
   const pattern=
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
 
@@ -84,7 +85,9 @@ function validateTime(input,now){
 
   if(!Number.isFinite(start) ||
      !Number.isFinite(end) ||
-     start<now.getTime() ||
+     (!historical &&
+      start<Math.floor(now.getTime()/60000)*60000) ||
+     (historical && end>now.getTime()) ||
      end<=start ||
      end-start<5*60000 ||
      end-start>4*60*60000){
@@ -272,7 +275,11 @@ async function manageManualTour(
     ["scheduled","pending-review"].includes(b.status)
   );
 
-  if(input.action==="schedule"){
+  if(input.action==="schedule" ||
+     input.action==="record-completed"){
+
+    const historical=
+      input.action==="record-completed";
 
     if(!SCHEDULABLE_STAGES.has(engagement.stage) ||
        active.length!==0 ||
@@ -284,7 +291,9 @@ async function manageManualTour(
       throw fail(400,"Valid appointment source required");
     }
 
-    const times=validateTime(input,now);
+    const times=validateTime(
+      input,now,{historical}
+    );
 
     booking={
       id:id("mb_"),
@@ -293,7 +302,13 @@ async function manageManualTour(
       propertyId:engagement.targetId,
       engagementId,
       ...times,
-      status:"scheduled",
+      status:historical?"completed":"scheduled",
+      ...(historical
+        ?{
+          outcomeRecordedAt:timestamp,
+          outcomeRecordedBy:actor
+        }
+        :{}),
       crmSyncStatus:"completed",
       createdAt:timestamp,
       updatedAt:timestamp,
@@ -301,7 +316,8 @@ async function manageManualTour(
       updatedBy:actor
     };
 
-    nextStage="TOUR_SCHEDULED";
+    nextStage=historical
+      ?"TOUR_COMPLETED":"TOUR_SCHEDULED";
 
     bookingWrite={
       operation:"create",
@@ -347,15 +363,22 @@ async function manageManualTour(
         booking,validateTime(input,now)
       );
     }else{
-      if(["complete","no-show"].includes(input.action) &&
+      if(input.action==="no-show" &&
          (!Number.isFinite(Date.parse(booking.endsAt)) ||
           Date.parse(booking.endsAt)>now.getTime())){
         throw fail(409,"Appointment has not ended");
       }
 
+      // Staff may record an actual completed showing
+      // before the originally scheduled appointment ends.
+      // The original scheduled times remain unchanged.
+
       const outcome=OUTCOMES[input.action];
 
       booking.status=outcome.status;
+      booking.outcomeRecordedAt=timestamp;
+      booking.outcomeRecordedBy=actor;
+
       nextStage=outcome.stage;
     }
 

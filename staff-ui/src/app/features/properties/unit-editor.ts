@@ -53,16 +53,9 @@ interface CatalogOffering {
           approval or promise of availability.
         </p>
 
-        <label class="checkbox-label">
-          <input type="checkbox"
-                 name="confirmed"
-                 [ngModel]="confirmed()"
-                 (ngModelChange)="confirmed.set($event)">
-          Confirm the prospect's room preference.
-        </label>
 
         <button class="primary"
-                [disabled]="!confirmed() || store.loading()">
+                [disabled]="store.loading()">
           Save room preference
         </button>
       </form>
@@ -80,6 +73,14 @@ export class UnitEditor {
   readonly selected = signal('');
   readonly confirmed = signal(false);
   readonly error = signal('');
+
+  hasUnsavedChanges(): boolean {
+    const record=this.record();
+
+    return !!record &&
+      this.selected() !==
+        (record.requestedOfferingId ?? '');
+  }
 
   private sequence = 0;
 
@@ -137,7 +138,7 @@ export class UnitEditor {
   async save(): Promise<void> {
     const record = this.record();
 
-    if (!record || !this.confirmed() ||
+    if (!record ||
         record.engagementId !== this.engagementId() ||
         !this.store.dashboard()?.combinedFGHEnabled) return;
 

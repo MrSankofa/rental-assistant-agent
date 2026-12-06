@@ -80,13 +80,14 @@ interface TourState {
                     [ngModel]="action()"
                     (ngModelChange)="changeAction($event)">
               @for (option of actions(); track option) {
-                <option [value]="option">{{ option }}</option>
+                <option [value]="option">{{ actionLabel(option) }}</option>
               }
             </select>
           </label>
 
           @if (action() === 'schedule' ||
-               action() === 'reschedule') {
+               action() === 'reschedule' ||
+               action() === 'record-completed') {
 
             <div class="detail-grid">
               <label>Appointment date
@@ -118,7 +119,8 @@ interface TourState {
             </div>
           }
 
-          @if (action() === 'schedule') {
+          @if (action() === 'schedule' ||
+               action() === 'record-completed') {
             <label>Appointment source
               <select name="source"
                       [(ngModel)]="source"
@@ -131,9 +133,17 @@ interface TourState {
           }
 
           @if (action() === 'schedule' ||
-               action() === 'reschedule') {
+               action() === 'reschedule' ||
+               action() === 'record-completed') {
             <small>
-              Choose a future Detroit appointment time.
+              @if (action() === 'record-completed') {
+                Enter when the showing actually took place.
+                Its end time must not be in the future.
+              } @else {
+                Choose the current minute or a future
+                Detroit appointment time.
+              }
+
               Duration must be between 5 and 240 minutes.
             </small>
 
@@ -151,18 +161,27 @@ interface TourState {
             send a confirmation message.
           </p>
 
-          <label class="checkbox-label">
-            <input type="checkbox"
-                   name="confirmed"
-                   [ngModel]="confirmed()"
-                   (ngModelChange)="confirmed.set($event)">
-            I verified this appointment or outcome.
-          </label>
+          @if (requiresOutcomeConfirmation()) {
+            <label class="checkbox-label">
+              <input type="checkbox"
+                     name="confirmed"
+                     [ngModel]="confirmed()"
+                     (ngModelChange)="confirmed.set($event)">
+              I confirm that this outcome actually occurred.
+            </label>
+          }
 
           <button class="primary"
                   [disabled]="tourForm.invalid ||
-                    !confirmed() || loading() || store.loading()">
-            Save appointment
+                    (requiresOutcomeConfirmation() && !confirmed()) || loading() || store.loading()">
+            {{ (action() === 'complete' ||
+                action() === 'record-completed')
+              ? 'Record completed tour'
+              : action() === 'cancel'
+                ? 'Cancel appointment'
+                : action() === 'no-show'
+                  ? 'Record no-show'
+                  : 'Save appointment' }}
           </button>
         </form>
       } @else {
@@ -234,7 +253,7 @@ export class TourEditor {
       'NO_SHOW'
     ].includes(state.stage) &&
       this.activeBookings().length === 0) {
-      return ['schedule'];
+      return ['schedule','record-completed'];
     }
 
     const manual = this.eligibleManual();
@@ -244,9 +263,44 @@ export class TourEditor {
     }
 
     return Date.parse(manual.endsAt) <= Date.now()
-      ? ['reschedule', 'cancel', 'complete', 'no-show']
-      : ['reschedule', 'cancel'];
+      ? ['reschedule', 'complete', 'cancel', 'no-show']
+      : ['reschedule', 'complete', 'cancel'];
   });
+
+  private cleanSnapshot = '';
+
+  requiresOutcomeConfirmation(): boolean {
+    return [
+      'complete','no-show','record-completed'
+    ].includes(this.action());
+  }
+
+  snapshot(): string {
+    return JSON.stringify([
+      this.action(),
+      this.date,
+      this.time,
+      this.duration,
+      this.source,
+      this.confirmed()
+    ]);
+  }
+
+  hasUnsavedChanges(): boolean {
+    return !!this.state() &&
+      this.snapshot() !== this.cleanSnapshot;
+  }
+
+  actionLabel(value: string): string {
+    return ({
+      schedule:'Schedule tour',
+      'record-completed':'Record a previous completed tour',
+      reschedule:'Update date or time',
+      cancel:'Cancel appointment',
+      complete:'Record completed tour',
+      'no-show':'Record no-show'
+    } as Record<string,string>)[value] ?? value;
+  }
 
   constructor() {
     effect(() => {
@@ -282,6 +336,7 @@ export class TourEditor {
       this.state.set(result);
       this.action.set(this.actions()[0] ?? '');
       this.prefillAppointment();
+      this.cleanSnapshot = this.snapshot();
     } catch (error) {
       if (sequence === this.sequence) {
         this.error.set(this.store.api.errorMessage(error));
@@ -342,7 +397,8 @@ export class TourEditor {
     const id = this.engagementId();
 
     if (!state || state.engagementId !== id ||
-        !this.confirmed() ||
+        (this.requiresOutcomeConfirmation() &&
+          !this.confirmed()) ||
         !this.actions().includes(action) ||
         this.loading() || this.store.loading() ||
         !this.store.dashboard()?.manualToursEnabled ||
@@ -357,7 +413,7 @@ export class TourEditor {
         confirmed: true
       };
 
-      if (action !== 'schedule') {
+      if (!['schedule','record-completed'].includes(action)) {
         const booking = this.eligibleManual();
 
         if (!booking) throw Error('No eligible appointment.');
@@ -365,7 +421,9 @@ export class TourEditor {
         body['bookingId'] = booking.id;
       }
 
-      if (['schedule', 'reschedule'].includes(action)) {
+      if ([
+        'schedule','reschedule','record-completed'
+      ].includes(action)) {
         if (!Number.isInteger(this.duration) ||
             this.duration < 5 || this.duration > 240) {
           throw Error('Appointment duration must be 5-240 minutes.');
@@ -375,9 +433,19 @@ export class TourEditor {
           this.date, this.time
         );
 
-        if(start.getTime()<Date.now()){
+        const historical=action==='record-completed';
+
+        if(historical &&
+           start.getTime()+this.duration*60000>Date.now()){
           throw Error(
-            'Choose a future appointment time in Detroit.'
+            'A historical showing must have already ended.'
+          );
+        }
+
+        if(!historical &&
+           start.getTime()<Math.floor(Date.now()/60000)*60000){
+          throw Error(
+            'Choose the current minute or a future appointment time in Detroit.'
           );
         }
 
@@ -388,7 +456,7 @@ export class TourEditor {
         ).toISOString();
       }
 
-      if (action === 'schedule') {
+      if (['schedule','record-completed'].includes(action)) {
         body['source'] = this.source;
       }
 

@@ -23,7 +23,9 @@ import { MessageEditor } from '../features/messages/message-editor';
     <dialog #drawer
             class="action-drawer"
             aria-label="Prospect action"
-            (cancel)="cancel($event)">
+            (cancel)="cancel($event)"
+            (pointerdown)="backdropStart($event)"
+            (click)="backdropClick($event)">
 
       @if (actions.current(); as request) {
         <header class="drawer-header">
@@ -82,6 +84,51 @@ export class ActionDrawer {
   readonly drawer =
     viewChild<ElementRef<HTMLDialogElement>>('drawer');
 
+  readonly tourEditor = viewChild(TourEditor);
+  readonly planningEditor = viewChild(PlanningEditor);
+  readonly unitEditor = viewChild(UnitEditor);
+  readonly messageEditor = viewChild(MessageEditor);
+  readonly milestoneEditor = viewChild(MilestoneEditor);
+
+  private pointerStartedOutside = false;
+
+  hasUnsavedChanges(): boolean {
+    return !!(
+      this.tourEditor()?.hasUnsavedChanges() ||
+      this.planningEditor()?.hasUnsavedChanges() ||
+      this.unitEditor()?.hasUnsavedChanges() ||
+      this.messageEditor()?.hasUnsavedChanges() ||
+      this.milestoneEditor()?.hasUnsavedChanges()
+    );
+  }
+
+  isBackdrop(event: MouseEvent): boolean {
+    const element=this.drawer()?.nativeElement;
+
+    if(!element || event.target!==element) return false;
+
+    const rect=element.getBoundingClientRect();
+
+    return event.clientX<rect.left ||
+      event.clientX>rect.right ||
+      event.clientY<rect.top ||
+      event.clientY>rect.bottom;
+  }
+
+  backdropStart(event: PointerEvent): void {
+    this.pointerStartedOutside=this.isBackdrop(event);
+  }
+
+  backdropClick(event: MouseEvent): void {
+    const outside=this.pointerStartedOutside &&
+      this.isBackdrop(event);
+
+    this.pointerStartedOutside=false;
+
+    if(outside) this.close();
+  }
+
+
   constructor() {
     effect(() => {
       const request = this.actions.current();
@@ -119,11 +166,14 @@ export class ActionDrawer {
   }
 
   close(): void {
-    if (this.store.loading()) return;
+    if (this.store.loading() ||
+        this.messageEditor()?.busy() ||
+        this.tourEditor()?.loading()) return;
 
-    if (!window.confirm(
-      'Close this action? Unsaved changes and private links will be discarded.'
-    )) return;
+    if (this.hasUnsavedChanges() &&
+        !window.confirm(
+          'Discard unsaved changes or uncopied private links?'
+        )) return;
 
     this.actions.close();
   }

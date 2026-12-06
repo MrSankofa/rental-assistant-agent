@@ -63,16 +63,9 @@ interface PlanningRecord {
           or schedule automated messages.
         </p>
 
-        <label class="checkbox-label">
-          <input type="checkbox"
-                 name="confirmed"
-                 [ngModel]="confirmed()"
-                 (ngModelChange)="confirmed.set($event)">
-          Confirm these planning details.
-        </label>
 
         <button class="primary"
-                [disabled]="!confirmed() || store.loading()">
+                [disabled]="store.loading()">
           Save planning details
         </button>
       </form>
@@ -92,6 +85,21 @@ export class PlanningEditor {
   moveIn = '';
   deadlineDate = '';
   deadlineTime = '';
+
+  private cleanSnapshot = '';
+
+  snapshot(): string {
+    return JSON.stringify([
+      this.moveIn,
+      this.deadlineDate,
+      this.deadlineTime
+    ]);
+  }
+
+  hasUnsavedChanges(): boolean {
+    return !!this.record() &&
+      this.snapshot() !== this.cleanSnapshot;
+  }
 
   private sequence = 0;
 
@@ -152,6 +160,7 @@ export class PlanningEditor {
       }
 
       this.record.set(row);
+      this.cleanSnapshot = this.snapshot();
     } catch (error) {
       if (sequence === this.sequence) {
         this.error.set(
@@ -164,7 +173,7 @@ export class PlanningEditor {
   async save(): Promise<void> {
     const record = this.record();
 
-    if (!record || !this.confirmed() ||
+    if (!record ||
         record.engagementId !== this.engagementId() ||
         !this.store.dashboard()?.planningEnabled ||
         this.store.loading()) return;

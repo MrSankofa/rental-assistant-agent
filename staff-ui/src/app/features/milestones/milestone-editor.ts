@@ -10,6 +10,8 @@ import {
 import { FormsModule } from '@angular/forms';
 
 import { CrmStore } from '../../core/crm-store';
+import { WorkspaceActions } from '../../core/workspace-actions';
+
 
 import {
   eligibleMilestones,
@@ -36,6 +38,28 @@ import {
         <small>Current stage</small>
         <strong>{{ p.stage.replaceAll('_',' ') }}</strong>
       </div>
+
+      @if (store.dashboard()?.manualToursEnabled &&
+           [
+             'CONTACT_CAPTURED',
+             'TOUR_OFFERED',
+             'TOUR_SCHEDULED',
+             'TOUR_CANCELLED',
+             'NO_SHOW'
+           ].includes(p.stage)) {
+
+        <button type="button"
+                class="primary"
+                (click)="openTourManagement()">
+          Manage or record tour
+        </button>
+
+        <p class="muted">
+          Schedule, update or record an actual completed
+          showing from the appointment workspace.
+        </p>
+      }
+
 
       @if (steps().length) {
 
@@ -324,9 +348,10 @@ import {
            !outcomeBookings().length) {
         <p class="warning">
           @if (p.stage === 'TOUR_SCHEDULED') {
-            Use Schedule / update tour to manage a manual
-            appointment. Completion and no-show require
-            the appointment to have ended.
+            Use Schedule / update tour to record an actual
+            completed showing, update appointment details,
+            or cancel. No-show requires the scheduled
+            appointment to have ended.
           } @else {
             No authorized milestone action is currently
             available for this prospect.
@@ -345,6 +370,21 @@ import {
 })
 export class MilestoneEditor {
   readonly store = inject(CrmStore);
+  readonly workspaceActions = inject(WorkspaceActions);
+
+  openTourManagement(): void {
+    if (this.store.loading()) return;
+
+    if (this.hasUnsavedChanges() &&
+        !window.confirm('Discard unsaved milestone changes?')) {
+      return;
+    }
+
+    this.workspaceActions.open(
+      'tour',this.engagementId()
+    );
+  }
+
   readonly engagementId = input.required<string>();
 
   readonly formatTime = formatDetroitTime;
@@ -425,6 +465,40 @@ export class MilestoneEditor {
 
   private pending:
     { fingerprint: string; eventId: string } | null = null;
+
+  hasUnsavedChanges(): boolean {
+    return this.confirmed() ||
+      this.parallelConfirmed() ||
+      this.outcomeConfirmed() ||
+      this.externalDelivery ||
+      this.humanDecision ||
+      this.externalAction ||
+      [
+        this.applicationUrl,
+        this.submissionReference,
+        this.externalReference,
+        this.providerUrl,
+        this.signingDate,
+        this.signingTime,
+        this.evidence,
+        this.parallelEvidence,
+        this.outcomeEvidence,
+        this.outcomeUrl
+      ].some(value=>!!value.trim()) ||
+      (
+        !!this.stage() &&
+        this.stage() !== (this.steps()[0] ?? '')
+      ) ||
+      (
+        !!this.parallelChoice() &&
+        this.parallelChoice() !==
+          (this.parallelSteps()[0]
+            ? this.parallelSteps()[0].track + ':' +
+              this.parallelSteps()[0].status
+            : '')
+      ) ||
+      this.outcome !== 'attended-interested';
+  }
 
   constructor() {
     effect(() => {

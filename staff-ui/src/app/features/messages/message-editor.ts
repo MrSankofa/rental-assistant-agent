@@ -167,6 +167,30 @@ export class MessageEditor {
   title = '';
   message = '';
 
+  private copiedDraft = '';
+
+  hasUnsavedChanges(): boolean {
+    const template=this.templates().find(
+      row=>row.id===this.templateId()
+    );
+
+    const templateChanged =
+      this.title !== (template?.title ?? '') ||
+      this.message !== (template?.message ?? '');
+
+    const draftChanged =
+      !!this.draft() &&
+      this.draft() !== this.copiedDraft;
+
+    const uncopiedLink =
+      !!this.link() &&
+      !this.copiedDraft.includes(this.link());
+
+    return templateChanged ||
+      draftChanged ||
+      uncopiedLink;
+  }
+
   private sequence = 0;
 
   constructor() {
@@ -178,6 +202,7 @@ export class MessageEditor {
   }
 
   clearPrivate(): void {
+    this.copiedDraft = '';
     this.sequence++;
     this.link.set('');
     this.draft.set('');
@@ -451,6 +476,7 @@ export class MessageEditor {
 
     try {
       await navigator.clipboard.writeText(value);
+      this.copiedDraft = value;
       this.notice.set('Response copied. No message was sent.');
     } catch {
       this.error.set(

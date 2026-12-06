@@ -282,13 +282,60 @@ test("rejects past appointment creation",async()=>{
   })).rejects.toHaveProperty("status",400);
 });
 
-test("rejects premature completion",async()=>{
+test("allows verified early completion while preserving scheduled times",
+  async()=>{
+    const f=await fixture();
+    const first=await f.run();
+
+    const result=await f.run("complete",{
+      bookingId:first.bookingId
+    });
+
+    expect(result).toMatchObject({
+      stage:"TOUR_COMPLETED",
+      status:"completed",
+      startsAt:first.startsAt,
+      endsAt:first.endsAt,
+      deliveryEnabled:false
+    });
+
+    const row=await f.crm.store.get(
+      "bookings",first.bookingId
+    );
+
+    expect(row.value.updatedBy).toBe(actor);
+
+    expect(row.value.updatedAt)
+      .toBe(now.toISOString());
+
+    expect(
+      (await f.crm.history(f.engagementId)).stage
+    ).toBe("TOUR_COMPLETED");
+});
+
+test("still rejects premature no-show",async()=>{
   const f=await fixture();
   const first=await f.run();
 
-  await expect(f.run("complete",{
+  await expect(f.run("no-show",{
     bookingId:first.bookingId
   })).rejects.toHaveProperty("status",409);
+});
+
+test("permits appointment starting in the current minute",
+  async()=>{
+    const f=await fixture();
+
+    const result=await f.run(
+      "schedule",
+      {
+        startsAt:"2026-12-04T00:30:00Z",
+        endsAt:"2026-12-04T00:35:00Z"
+      },
+      new Date("2026-12-04T00:30:45Z")
+    );
+
+    expect(result.stage).toBe("TOUR_SCHEDULED");
 });
 
 test("rejects second active manual appointment",async()=>{
@@ -482,5 +529,106 @@ describe("Manual prospect creation compatibility",()=>{
 
     expect(await f.crm.store.list("bookings"))
       .toHaveLength(0);
+  });
+});
+
+describe("Historical completed showing",()=>{
+
+  const historical={
+    startsAt:"2026-12-01T18:00:00-05:00",
+    endsAt:"2026-12-01T18:30:00-05:00",
+    source:"in-person"
+  };
+
+  test("records completed tour without a future appointment",
+    async()=>{
+      const f=await fixture();
+
+      const result=await f.run(
+        "record-completed",historical
+      );
+
+      expect(result).toMatchObject({
+        stage:"TOUR_COMPLETED",
+        status:"completed",
+        startsAt:"2026-12-01T23:00:00.000Z",
+        endsAt:"2026-12-01T23:30:00.000Z",
+        deliveryEnabled:false
+      });
+
+      const booking=await f.crm.store.get(
+        "bookings",result.bookingId
+      );
+
+      expect(booking.value).toMatchObject({
+        provider:"manual",
+        status:"completed",
+        outcomeRecordedAt:now.toISOString(),
+        outcomeRecordedBy:actor
+      });
+
+      const engagement=await f.crm.store.get(
+        "engagements",f.engagementId
+      );
+
+      expect(engagement.value.activeTourBookingId)
+        .toBeNull();
+
+      expect(engagement.value.stage)
+        .toBe("TOUR_COMPLETED");
+
+      expect(await f.crm.store.list("tasks",100))
+        .toEqual([]);
+  });
+
+  test("does not record a future showing as historical",
+    async()=>{
+      const f=await fixture();
+
+      await expect(f.run(
+        "record-completed",
+        {
+          ...historical,
+          startsAt:"2026-12-11T18:00:00Z",
+          endsAt:"2026-12-11T18:30:00Z"
+        }
+      )).rejects.toHaveProperty("status",400);
+  });
+
+  test("preserves existing appointment ownership",
+    async()=>{
+      const f=await fixture();
+
+      await f.run();
+
+      await expect(
+        f.run("record-completed",historical)
+      ).rejects.toHaveProperty("status",409);
+
+      expect(await f.crm.store.list("bookings",100))
+        .toHaveLength(1);
+  });
+
+  test("requires verified historical completion",
+    async()=>{
+      const f=await fixture();
+
+      await expect(f.run(
+        "record-completed",
+        {...historical,confirmed:false}
+      )).rejects.toHaveProperty("status",400);
+  });
+
+  test("rejects repeated historical completion",
+    async()=>{
+      const f=await fixture();
+
+      await f.run(
+        "record-completed",historical
+      );
+
+      await expect(
+        f.run("record-completed",historical)
+      ).rejects.toHaveProperty("status",409);
   });
 });
