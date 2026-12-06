@@ -1,6 +1,10 @@
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
+const {
+  serveAngularStaffAsset
+} = require("./src/http/angularStaffAssets");
+
 const { requestPath } = require("./src/http/requestPath");
 const {handleLeaseOwnerRoute} = require("./src/http/leaseOwnerRoutes");
 const {enabled:leaseEnabled,makeWorkflow:makeLeaseWorkflow} = require("./src/crm/leaseStaffIntegration");
@@ -219,6 +223,17 @@ const server = http.createServer(async (req, res) => {
   }
 
 
+  // Angular staff workspace. Disabled unless explicitly enabled.
+  // Uses the same private Cloud Run boundary as the existing CRM.
+  if (serveAngularStaffAsset({
+    req,
+    res,
+    pathname,
+    root:path.join(__dirname,"public","staff-v3"),
+    privateStaffMode:!!privateStaffMode,
+    enabled:process.env.PHASE26_ANGULAR_STAFF_ENABLED==="true"
+  })) return;
+
   // Dedicated, IAM-private Cloud Run staff service. Never available on chat or production services.
   if (pathname === "/staff" || pathname.startsWith("/api/staff/")) {
     if (!privateStaffMode) { sendJson(res, 404, {error:"Not found"}); return; }
@@ -321,6 +336,14 @@ const server = http.createServer(async (req, res) => {
           {deliveryMode:deliveryMode(process.env),workspace:liveStaffMode?"live":"staging",actionsEnabled:liveStaffMode&&actionsEnabled(process.env)});
         dashboard.ownerProspectsEnabled =
           ownerProspectsEnabled(process.env);
+
+        dashboard.angularStaffEnabled =
+          process.env.PHASE26_ANGULAR_STAFF_ENABLED==="true";
+
+        dashboard.planningEnabled =
+          dashboard.angularStaffEnabled &&
+          dashboard.ownerProspectsEnabled;
+
 
         dashboard.manualToursEnabled =
           manualToursEnabled(process.env);

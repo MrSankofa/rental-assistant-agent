@@ -1,0 +1,156 @@
+export interface Contact {
+  name: string;
+  email?: string;
+  phone?: string;
+}
+
+export interface Prospect {
+  id: string;
+  property: string;
+  stage: string;
+  interest?: string;
+  nextAction?: string;
+  source?: string;
+  staffNotes?: string;
+  parallelMoveIn?: {
+    tracks?: Record<string, { status?: string }>;
+  };
+  possessionReadiness?: {
+    eligibleForOwnerReview?: boolean;
+    keysReleased?: boolean;
+    missing?: string[];
+  };
+  handoff?: {
+    decision?: {
+      status?: string;
+    };
+  };
+
+  requestedOfferingId?: string;
+  preferredMoveInDate?: string | null;
+  staffMilestoneDueAt?: string | null;
+
+  createdAt?: string;
+  updatedAt?: string;
+  contact?: Contact;
+  application?: {
+    status?: string;
+    invitedAt?: string;
+    receivedAt?: string;
+  };
+}
+
+export interface Dashboard {
+  workspace: string;
+  pipeline: Prospect[];
+  tasks: StaffTask[];
+  reminders: TourReminder[];
+  ownerProspectsEnabled?: boolean;
+  angularStaffEnabled?: boolean;
+  planningEnabled?: boolean;
+
+  fullContactEditEnabled?: boolean;
+  manualToursEnabled?: boolean;
+  prospectArchiveEnabled?: boolean;
+  combinedFGHEnabled?: boolean;
+  personalizedLinksEnabled?: boolean;
+  rentalInventoryEnabled?: boolean;
+  leaseOwnerWorkflowEnabled?: boolean;
+  propertyApplicationLinksEnabled?: boolean;
+  propertyApplicationLinks?: {
+    propertyId: string;
+    propertyName: string;
+    url: string | null;
+    active: boolean;
+  }[];
+  phase24Enabled?: boolean;
+  outcomeActionsEnabled?: boolean;
+  outcomeBookings?: {
+    id: string;
+    engagementId: string;
+    startsAt: string;
+  }[];
+
+
+  actionsEnabled?: boolean;
+  overview?: {
+    total: number;
+    scheduled: number;
+    needsAttention: number;
+    byProperty: Record<string, number>;
+  };
+}
+
+export interface StaffTask {
+  id: string;
+  engagementId?: string;
+  summary: string;
+  status: string;
+  dueAt?: string;
+}
+
+export interface TourReminder {
+  summary: string;
+  startsAt?: string;
+  dueAt?: string;
+  status: string;
+}
+
+export interface EditableContact extends Contact {
+  contactId: string;
+  version: unknown;
+}
+
+export interface EditableInquiry {
+  engagementId: string;
+  targetId: string;
+  interest: string;
+  source: string;
+  staffNotes: string;
+  propertyCorrectionAvailable: boolean;
+  version: unknown;
+}
+
+export interface Offering {
+  offeringId: string;
+  propertyId?: string;
+  label: string;
+  rentCents: number | null;
+  moveInStatus: string;
+  availableFrom?: string;
+  acceptingInquiries: boolean;
+  acceptingTourRequests: boolean;
+  acceptingApplications: boolean;
+  listingUrl?: string;
+  version: unknown;
+}
+
+export interface ArchiveInspection {
+  engagementId: string;
+  stage: string;
+  canArchive: boolean;
+  blockers: string[];
+  version: unknown;
+}
+
+export interface ArchivedProspect {
+  engagementId: string;
+  name: string;
+  propertyId: string;
+  stage: string;
+  archiveReason: string;
+  archivedAt?: string;
+  version: unknown;
+  superseded?: boolean;
+}
+
+export function propertyLabel(id: string): string {
+  return ({
+    virginia: 'Detroit',
+    ziegler: 'Dearborn Heights'
+  } as Record<string, string>)[id] ?? id;
+}
+
+export function stageLabel(stage: string): string {
+  return stage.replaceAll('_', ' ');
+}

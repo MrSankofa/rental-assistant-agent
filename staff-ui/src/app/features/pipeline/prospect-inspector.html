@@ -1,0 +1,334 @@
+<aside class="prospect-inspector surface">
+  <header class="inspector-heading">
+    <div>
+      <h2>{{ prospect().contact?.name || 'Unknown prospect' }}</h2>
+      <div class="contact-line">
+        @if (contact()?.phone || prospect().contact?.phone) {
+          <span>{{ contact()?.phone || prospect().contact?.phone }}</span>
+        }
+        <span>{{ contact()?.email || prospect().contact?.email
+          || 'No email recorded' }}</span>
+        @if (contact()?.email || prospect().contact?.email) {
+          <button class="copy-control"
+                  aria-label="Copy prospect email"
+                  (click)="copyEmail()">
+            {{ copied() ? 'Copied' : 'Copy' }}
+          </button>
+        }
+      </div>
+    </div>
+    <button class="icon-button"
+            aria-label="Close prospect inspector"
+            (click)="store.selectedId.set(null)">×</button>
+  </header>
+
+  <div class="inspector-reference">
+    <crm-status [stage]="prospect().stage"/>
+    <small [title]="prospect().id">
+      #{{ prospect().id.slice(-8).toUpperCase() }}
+    </small>
+  </div>
+
+  <nav class="tabs" aria-label="Prospect details">
+    @for (item of ['Details','Activity','Messages','Files']; track item) {
+      <button [class.active]="tab() === item"
+              [attr.aria-pressed]="tab() === item"
+              (click)="tab.set(item)">
+        {{ item }}
+      </button>
+    }
+  </nav>
+
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+  }
+
+  @if (tab() === 'Details') {
+
+    <div class="detail-grid">
+      <label>
+        Current stage
+        <div class="readonly-field">
+          {{ prospect().stage.replaceAll('_',' ') }}
+        </div>
+      </label>
+
+      <label>
+        Property
+        <div class="readonly-field">
+          {{ propertyLabel(prospect().property) }}
+        </div>
+      </label>
+
+      <label>
+        Lead source
+        <div class="readonly-field">
+          {{ inquiry()?.source || prospect().source || 'Not recorded' }}
+        </div>
+      </label>
+
+      <label>
+        Unit preference
+        <div class="readonly-field">
+          {{ prospect().requestedOfferingId || 'Not assigned' }}
+        </div>
+      </label>
+
+      <label>
+        Preferred move-in
+        <div class="readonly-field">
+          {{ prospect().preferredMoveInDate || 'Not recorded' }}
+        </div>
+      </label>
+
+      <label>
+        Milestone deadline
+        <div class="readonly-field">
+          {{ formatTime(
+            prospect().staffMilestoneDueAt || undefined
+          ) }}
+        </div>
+      </label>
+
+      <label class="wide">
+        Next milestone
+        <div class="readonly-field">
+          {{ prospect().nextAction || 'Review inquiry' }}
+        </div>
+      </label>
+    </div>
+
+    @if (store.dashboard()?.planningEnabled) {
+      <button class="text-button"
+              (click)="actions.open('planning',prospect().id)">
+        Edit planning dates
+      </button>
+    }
+
+    <div class="field-heading">
+      <strong>Contact information</strong>
+      @if (contact() && !contactEditing()) {
+        <button class="text-button"
+                (click)="contactEditing.set(true);
+                         inquiryEditing.set(false);
+                         confirmed.set(false)">Edit</button>
+      }
+    </div>
+
+    @if (contactEditing() ? contact() : null; as c) {
+      <form class="inline-editor"
+            (ngSubmit)="saveContact()">
+
+        <label>Full name
+          <input name="name" required maxlength="100"
+                 [(ngModel)]="c.name">
+        </label>
+
+        <label>Email
+          <input name="email" type="email"
+                 [(ngModel)]="c.email"
+                 [disabled]="store.dashboard()?.workspace === 'live'
+                    && !store.dashboard()?.fullContactEditEnabled">
+        </label>
+
+        <label>Phone
+          <input name="phone" type="tel"
+                 [(ngModel)]="c.phone"
+                 [disabled]="store.dashboard()?.workspace !== 'live'
+                   || !store.dashboard()?.fullContactEditEnabled">
+        </label>
+
+        <label class="checkbox-label">
+          <input type="checkbox" name="confirmed"
+                 [ngModel]="confirmed()"
+                 (ngModelChange)="confirmed.set($event)">
+          I verified the contact information.
+        </label>
+
+        <div class="action-row">
+          <button class="primary"
+                  [disabled]="busy() || !confirmed()">
+            Save contact
+          </button>
+          <button type="button" (click)="cancelEdit()">Cancel</button>
+        </div>
+      </form>
+    }
+
+    <div class="field-heading">
+      <strong>Inquiry and notes</strong>
+      @if (inquiry() && !inquiryEditing()) {
+        <button class="text-button"
+                (click)="inquiryEditing.set(true);
+                         contactEditing.set(false);
+                         confirmed.set(false)">Edit</button>
+      }
+    </div>
+
+    @if (inquiryEditing() ? inquiry() : null; as record) {
+      <form class="inline-editor"
+            (ngSubmit)="saveInquiry()">
+
+        <label>Property
+          <select name="target"
+                  [(ngModel)]="record.targetId"
+                  [disabled]="!record.propertyCorrectionAvailable">
+            <option value="virginia">Detroit</option>
+            <option value="ziegler">Dearborn Heights</option>
+          </select>
+        </label>
+
+        <label>Lead source
+          <input name="source" required maxlength="80"
+                 [(ngModel)]="record.source">
+        </label>
+
+        <label>Inquiry
+          <textarea name="interest" required maxlength="200"
+                    [(ngModel)]="record.interest"></textarea>
+        </label>
+
+        <label>Staff notes
+          <textarea name="notes" maxlength="2000"
+                    [(ngModel)]="record.staffNotes"></textarea>
+        </label>
+
+        <label class="checkbox-label">
+          <input type="checkbox" name="confirm"
+                 [ngModel]="confirmed()"
+                 (ngModelChange)="confirmed.set($event)">
+          I verified these inquiry changes.
+        </label>
+
+        <div class="action-row">
+          <button class="primary"
+                  [disabled]="busy() || !confirmed()">
+            Save inquiry
+          </button>
+          <button type="button" (click)="cancelEdit()">Cancel</button>
+        </div>
+      </form>
+    } @else {
+      <div class="notes">
+        {{ inquiry()?.staffNotes || prospect().staffNotes
+            || prospect().interest || 'No notes recorded.' }}
+      </div>
+    }
+
+    <div class="action-row">
+      @if (milestoneAvailable()) {
+        <button class="primary"
+                (click)="actions.open('milestone',prospect().id)">
+          Record milestone
+        </button>
+      }
+
+      @if (store.dashboard()?.manualToursEnabled) {
+        <button (click)="actions.open('tour', prospect().id)">
+          Schedule / update tour
+        </button>
+      }
+
+      @if (store.dashboard()?.personalizedLinksEnabled) {
+        <button (click)="actions.open('message', prospect().id)">
+          Generate personalized link
+        </button>
+      }
+    </div>
+
+    @if (store.dashboard()?.combinedFGHEnabled) {
+      <div class="action-row">
+        <button (click)="actions.open('unit', prospect().id)">
+          Room preference
+        </button>
+        <button (click)="actions.open('message', prospect().id)">
+          Prepare response
+        </button>
+      </div>
+    }
+
+    <h3 class="section-title">Recent activity</h3>
+  }
+
+  @if ((tab() === 'Details' || tab() === 'Activity') &&
+        store.dashboard()?.planningEnabled) {
+    <crm-prospect-history
+      [engagementId]="prospect().id"
+      mode="activity"/>
+  } @else if (tab() === 'Details' || tab() === 'Activity') {
+    <div class="timeline">
+
+      @if (prospect().updatedAt) {
+        <article>
+          <span class="timeline-dot"></span>
+          <div>
+            <strong>Record last updated</strong>
+            <small>{{ prospect().updatedAt | date:'medium' }}</small>
+          </div>
+        </article>
+      }
+
+      @if (prospect().application?.receivedAt) {
+        <article>
+          <span class="timeline-dot"></span>
+          <div>
+            <strong>Application received</strong>
+            <small>{{ prospect().application?.receivedAt | date:'medium' }}</small>
+          </div>
+        </article>
+      }
+
+      @if (prospect().application?.invitedAt) {
+        <article>
+          <span class="timeline-dot"></span>
+          <div>
+            <strong>Application invitation recorded</strong>
+            <small>{{ prospect().application?.invitedAt | date:'medium' }}</small>
+          </div>
+        </article>
+      }
+
+      @if (prospect().createdAt) {
+        <article>
+          <span class="timeline-dot"></span>
+          <div>
+            <strong>Inquiry created</strong>
+            <small>{{ prospect().createdAt | date:'medium' }}</small>
+          </div>
+        </article>
+      }
+
+      <small class="muted">
+        Recorded timestamps only. Complete event history is not yet connected.
+      </small>
+    </div>
+  }
+
+  @if (tab() === 'Messages') {
+    @if (store.dashboard()?.planningEnabled) {
+      <crm-prospect-history
+        [engagementId]="prospect().id"
+        mode="messages"/>
+    }
+
+    <div class="empty">
+      <p>Prepare a new response for this prospect.</p>
+      @if (store.dashboard()?.combinedFGHEnabled) {
+        <button (click)="actions.open('message', prospect().id)">
+          Prepare response
+        </button>
+      }
+    </div>
+  }
+
+  @if (tab() === 'Files') {
+    <div class="empty">
+      <p>Use the protected lease workspace to prepare and review authorized lease documents.</p>
+      @if (store.dashboard()?.leaseOwnerWorkflowEnabled) {
+        <button (click)="openLeaseTools()">
+          Open lease workspace
+        </button>
+      }
+    </div>
+  }
+</aside>

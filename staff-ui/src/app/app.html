@@ -1,0 +1,248 @@
+<div class="app-shell">
+
+  <aside class="sidebar">
+    <div class="brand">
+      <strong>Rental<br>Assistant</strong>
+      <small>Altruistic Development</small>
+    </div>
+
+    <nav aria-label="Main navigation">
+      @for (item of navigation; track item.name) {
+        <button [class.active]="workspace() === item.name"
+                [attr.aria-current]="workspace() === item.name ? 'page' : null"
+                (click)="navigate(item.name)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path [attr.d]="item.path"/>
+          </svg>
+          {{ item.name }}
+        </button>
+      }
+    </nav>
+
+    <div class="sidebar-footer">
+      <small>{{ store.dashboard()?.workspace || 'Connecting' }} workspace</small>
+      <a href="/staff">Existing staff interface</a>
+    </div>
+  </aside>
+
+  <main class="workspace-content">
+
+    <header class="page-header">
+      <div>
+        <h1>{{ workspace() }}</h1>
+        <p>{{ descriptions[workspace()] }}</p>
+      </div>
+
+      <div class="header-actions">
+        <button (click)="refresh()"
+                [disabled]="store.loading()">
+          <svg viewBox="0 0 24 24">
+            <path d="M20 8a8 8 0 1 0 0 8M20 3v6h-6"/>
+          </svg>
+          Refresh
+        </button>
+
+        @if (store.dashboard()?.workspace === 'staging') {
+          <button (click)="checkFollowups()"
+                  [disabled]="store.loading()">
+            Check follow-ups
+          </button>
+        }
+
+        @if (store.dashboard()?.ownerProspectsEnabled) {
+          <button class="primary"
+                  (click)="drawerOpen.set(true)">
+            + New prospect
+          </button>
+        }
+      </div>
+    </header>
+
+    @if (store.dashboard()?.workspace === 'staging') {
+      <div class="environment-label">
+        Staging acceptance · Fictional records only
+      </div>
+    }
+
+    @if (store.error()) {
+      <div class="error" role="alert">{{ store.error() }}</div>
+    }
+
+    @if (store.notice()) {
+      <div class="notice" role="status">{{ store.notice() }}</div>
+    }
+
+    @if (store.loading()) {
+      <div class="loading-bar" role="status">Loading records…</div>
+    }
+
+    @switch (workspace()) {
+
+      @case ('Pipeline') {
+        <crm-pipeline/>
+      }
+
+      @case ('Properties') {
+        @if (store.dashboard()?.rentalInventoryEnabled) {
+          <crm-properties/>
+        } @else {
+          <p class="empty">Property management is unavailable.</p>
+        }
+      }
+
+      @case ('Archive') {
+        @if (store.dashboard()?.prospectArchiveEnabled) {
+          <crm-archive/>
+        } @else {
+          <p class="empty">Archive management is unavailable.</p>
+        }
+      }
+
+      @case ('Tours') {
+        @if (store.dashboard()?.manualToursEnabled) {
+          <section class="surface">
+            <h2>Manage appointments</h2>
+            <p class="muted">
+              Select a prospect to review recorded appointments.
+            </p>
+
+            <div class="tour-prospect-grid">
+              @for (p of store.prospects(); track p.id) {
+                <button class="record-list-item"
+                        (click)="actions.open('tour', p.id)">
+                  <span>
+                    <strong>{{ p.contact?.name }}</strong>
+                    <small>{{ p.stage.replaceAll('_', ' ') }}</small>
+                  </span>
+                  <span>Manage tour</span>
+                </button>
+              }
+            </div>
+          </section>
+        } @else {
+          <p class="empty">Tour management is unavailable.</p>
+        }
+      }
+
+      @case ('Messages') {
+        @if (store.dashboard()?.combinedFGHEnabled) {
+          <div class="split-workspace">
+            <section class="surface">
+              <h2>Communication recipients</h2>
+
+              <label>Selected prospect
+                <select [ngModel]="messageProspect()"
+                        (ngModelChange)="messageProspect.set($event)">
+                  <option value="">General template management</option>
+                  @for (p of store.prospects(); track p.id) {
+                    <option [value]="p.id">{{ p.contact?.name }}</option>
+                  }
+                </select>
+              </label>
+            </section>
+
+            <section class="surface">
+              <crm-message-editor
+                [engagementId]="messageProspect()"/>
+            </section>
+          </div>
+        } @else {
+          <p class="empty">Communication management is unavailable.</p>
+        }
+      }
+
+      @case ('Leases') {
+        @if (store.dashboard()?.leaseOwnerWorkflowEnabled) {
+          <crm-leases/>
+        } @else {
+          <p class="empty">Lease preparation is not enabled.</p>
+        }
+      }
+
+    }
+
+  </main>
+</div>
+
+@if (drawerOpen()) {
+  <div class="drawer-backdrop"
+       (click)="drawerOpen.set(false)"></div>
+
+  <aside class="drawer"
+         role="dialog"
+         aria-label="New prospect">
+    <header>
+      <h2>New prospect</h2>
+      <button type="button"
+              aria-label="Close"
+              (click)="drawerOpen.set(false)">×</button>
+    </header>
+
+    <form class="inspector-form"
+          (ngSubmit)="saveProspect()">
+
+      <label>Full name
+        <input name="name" required maxlength="100"
+               [(ngModel)]="prospect.name">
+      </label>
+
+      <label>Email
+        <input name="email" type="email"
+               [(ngModel)]="prospect.email">
+      </label>
+
+      <label>Phone
+        <input name="phone" type="tel"
+               [(ngModel)]="prospect.phone"
+               [disabled]="store.dashboard()?.workspace !== 'live'">
+      </label>
+
+      <label>Lead source
+        <input name="source" required maxlength="80"
+               [(ngModel)]="prospect.source">
+      </label>
+
+      <label>External reference
+        <input name="reference"
+               [(ngModel)]="prospect.externalReference">
+      </label>
+
+      <label>Property
+        <select name="property"
+                [(ngModel)]="prospect.targetId">
+          <option value="virginia">Detroit</option>
+          <option value="ziegler">Dearborn Heights</option>
+        </select>
+      </label>
+
+      <label>Rental inquiry
+        <textarea name="interest" required maxlength="200"
+                  [(ngModel)]="prospect.interest"></textarea>
+      </label>
+
+      <label>Staff notes
+        <textarea name="notes" maxlength="2000"
+                  [(ngModel)]="prospect.notes"></textarea>
+      </label>
+
+      <label class="checkbox-label">
+        <input type="checkbox"
+               name="recording"
+               [ngModel]="recordingConfirmed()"
+               (ngModelChange)="recordingConfirmed.set($event)">
+        I am authorized to record this inquiry.
+      </label>
+
+      @if (store.error()) {
+        <p class="error">{{ store.error() }}</p>
+      }
+
+      <button class="primary"
+              [disabled]="!recordingConfirmed() || store.loading()">
+        Save prospect
+      </button>
+    </form>
+  </aside>
+}
+
+<crm-action-drawer/>

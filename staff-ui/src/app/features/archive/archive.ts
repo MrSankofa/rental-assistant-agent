@@ -1,0 +1,453 @@
+import {
+  Component,
+  computed,
+  inject,
+  signal
+} from '@angular/core';
+
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+
+import { WorkspaceActions } from '../../core/workspace-actions';
+import { CrmStore } from '../../core/crm-store';
+
+import {
+  Prospect,
+  ArchiveInspection,
+  ArchivedProspect,
+  propertyLabel
+} from '../../core/models';
+
+import { StatusChip } from '../../shared/status-chip';
+
+@Component({
+  selector: 'crm-archive',
+  standalone: true,
+  imports: [CommonModule, FormsModule, StatusChip],
+  template: `
+    <nav class="tabs">
+      <button [class.active]="mode() === 'active'"
+              (click)="changeMode('active')">
+        Active ({{ store.prospects().length }})
+      </button>
+      <button [class.active]="mode() === 'archived'"
+              (click)="changeMode('archived')">
+        Archived
+      </button>
+    </nav>
+
+    <div class="split-workspace">
+      <section class="surface">
+        <input class="full-search"
+               type="search"
+               placeholder="Search prospects"
+               [ngModel]="search()"
+               (ngModelChange)="search.set($event)">
+
+        @if (mode() === 'active') {
+          @for (p of filtered(); track p.id) {
+            <button class="record-list-item"
+                    (click)="inspect(p)">
+              <span>
+                <strong>{{ p.contact?.name }}</strong>
+                <small>{{ propertyLabel(p.property) }}</small>
+              </span>
+              <crm-status [stage]="p.stage"/>
+            </button>
+          }
+        } @else {
+          @for (p of filteredArchived(); track p.engagementId) {
+            <button class="record-list-item"
+                    (click)="selectArchived(p)">
+              <span>
+                <strong>{{ p.name }}</strong>
+                <small>{{ p.archiveReason }}</small>
+              </span>
+            </button>
+          } @empty {
+            <p class="empty">No archived records loaded.</p>
+          }
+        }
+      </section>
+
+      <section class="surface inspector-form">
+
+        @if (error()) {
+          <p class="error">{{ error() }}</p>
+        }
+
+        @if (selected(); as p) {
+          <h2>{{ p.contact?.name }}</h2>
+          <crm-status [stage]="p.stage"/>
+
+          @if (inspection(); as result) {
+            @if (result.canArchive) {
+              <h3>Eligible for archive</h3>
+              <p>Contact and rental history will be retained.</p>
+            } @else {
+              <div class="warning">
+                Cannot archive yet:
+                {{ result.blockers.length }} restrictions
+              </div>
+
+              @for (reason of result.blockers; track reason) {
+                <article class="archive-blocker">
+                  <strong>{{ reason }}</strong>
+                  <p>{{ guidance(reason) }}</p>
+                  @if (isAppointmentRestriction(reason) &&
+                       store.dashboard()?.manualToursEnabled) {
+                    <button (click)="actions.open('tour',p.id)">
+                      Manage appointment
+                    </button>
+                  } @else if (isLifecycleRestriction(reason)) {
+                    <button (click)="actions.open('milestone',p.id)">
+                      Review eligible rental milestone
+                    </button>
+                  } @else {
+                    <p class="muted">
+                      This dependency requires a verified lifecycle
+                      or related-record review.
+                    </p>
+                  }
+                </article>
+              }
+            }
+          }
+        }
+
+        @if (archivedSelection(); as p) {
+          <h2>{{ p.name }}</h2>
+          <p>{{ p.archiveReason }}</p>
+          @if (p.superseded) {
+            <p>Protected historical inquiry.</p>
+          } @else {
+            <section class="deletion-review">
+              <h3>Permanent deletion</h3>
+
+              <p class="muted">
+                Preview related records and restrictions.
+                Permanent deletion cannot be undone.
+              </p>
+
+              <button class="danger-outline"
+                      [disabled]="deletionBusy() || store.loading()"
+                      (click)="previewDeletion()">
+                Review deletion safeguards
+              </button>
+
+              @if (deletionPreview(); as preview) {
+                @for (blocker of preview.blockers; track blocker) {
+                  <p class="warning">{{ blocker }}</p>
+                }
+
+                @if (preview.executionEnabled && preview.email) {
+                  <p><strong>{{ preview.email }}</strong></p>
+
+                  @for (row of deletionCounts(); track row.key) {
+                    <div class="deletion-count">
+                      <span>{{ row.key }}</span>
+                      <strong>{{ row.value }}</strong>
+                    </div>
+                  }
+
+                  @if (preview.retainedBookings?.length) {
+                    <p class="warning">
+                      Cancelled external bookings retain detached
+                      replay-prevention markers.
+                    </p>
+                  }
+
+                  <p>Audit history is retained.</p>
+
+                  <label>
+                    Type DELETE PROSPECT
+                    <input [ngModel]="deletionText()"
+                           (ngModelChange)="deletionText.set($event)">
+                  </label>
+
+                  <label class="checkbox-label">
+                    <input type="checkbox"
+                           [ngModel]="deletionConfirmed()"
+                           (ngModelChange)="deletionConfirmed.set($event)">
+                    I confirm permanent deletion of this prospect.
+                  </label>
+
+                  <button class="danger-button"
+                          [disabled]="deletionText() !== 'DELETE PROSPECT'
+                            || !deletionConfirmed() || deletionBusy()
+                            || store.loading()"
+                          (click)="deleteProspect()">
+                    Permanently delete prospect
+                  </button>
+                }
+              }
+            </section>
+          }
+        }
+
+        @if (inspection()?.canArchive ||
+             (archivedSelection() && !archivedSelection()?.superseded)) {
+          <label>Reason
+            <textarea maxlength="300"
+                      [ngModel]="reason()"
+                      (ngModelChange)="reason.set($event)"></textarea>
+          </label>
+
+          <label class="checkbox-label">
+            <input type="checkbox"
+                   [ngModel]="confirmed()"
+                   (ngModelChange)="confirmed.set($event)">
+            I confirm this operation.
+          </label>
+
+          <button class="primary"
+                  [disabled]="!confirmed() ||
+                   reason().trim().length < 3 || store.loading()"
+                  (click)="save()">
+            {{ mode() === 'active' ? 'Archive prospect' : 'Restore prospect' }}
+          </button>
+        }
+      </section>
+    </div>
+  `
+})
+export class Archive {
+  readonly store = inject(CrmStore);
+  readonly actions = inject(WorkspaceActions);
+
+  isLifecycleRestriction(reason: string): boolean {
+    return /lifecycle|application|lease/i.test(reason);
+  }
+
+  isAppointmentRestriction(reason: string): boolean {
+    return /appointment|tour|booking/i.test(reason);
+  }
+  readonly propertyLabel = propertyLabel;
+
+  readonly mode = signal('active');
+  readonly search = signal('');
+  readonly error = signal('');
+  readonly reason = signal('');
+  readonly confirmed = signal(false);
+
+  readonly selected = signal<Prospect | null>(null);
+  readonly inspection = signal<ArchiveInspection | null>(null);
+
+  readonly archived = signal<ArchivedProspect[]>([]);
+  readonly archivedSelection = signal<ArchivedProspect | null>(null);
+
+  readonly filteredArchived = computed(() =>
+    this.archived().filter(p =>
+      [p.name,p.archiveReason,p.stage]
+        .join(' ').toLowerCase()
+        .includes(this.search().toLowerCase())
+    )
+  );
+
+  readonly filtered = computed(() =>
+    this.store.prospects().filter(p =>
+      (p.contact?.name ?? '').toLowerCase()
+        .includes(this.search().toLowerCase())
+    )
+  );
+
+  readonly deletionBusy = signal(false);
+
+  readonly deletionPreview = signal<{
+    executionEnabled: boolean;
+    blockers: string[];
+    counts: Record<string, number>;
+    retainedBookings?: unknown[];
+    email?: string;
+    fingerprint: string;
+  } | null>(null);
+
+  readonly deletionText = signal('');
+  readonly deletionConfirmed = signal(false);
+
+  readonly deletionCounts = computed(() =>
+    Object.entries(this.deletionPreview()?.counts ?? {})
+      .map(([key,value]) => ({ key,value }))
+  );
+
+  clearDeletion(): void {
+    this.deletionPreview.set(null);
+    this.deletionText.set('');
+    this.deletionConfirmed.set(false);
+  }
+
+  async previewDeletion(): Promise<void> {
+    const record = this.archivedSelection();
+
+    if (!record || record.superseded ||
+        this.deletionBusy() ||
+        !this.store.dashboard()?.prospectArchiveEnabled) return;
+
+    const sequence = this.sequence;
+
+    this.clearDeletion();
+    this.deletionBusy.set(true);
+    this.error.set('');
+
+    try {
+      const preview = await this.store.api.get<{
+        executionEnabled: boolean;
+        blockers: string[];
+        counts: Record<string, number>;
+        retainedBookings?: unknown[];
+        email?: string;
+        fingerprint: string;
+      }>(
+        this.store.api.prospectUrl(record.engagementId) +
+        '/delete-test'
+      );
+
+      if (sequence !== this.sequence) return;
+
+      this.deletionPreview.set(preview);
+    } catch (error) {
+      this.error.set(this.store.api.errorMessage(error));
+    } finally {
+      this.deletionBusy.set(false);
+    }
+  }
+
+  async deleteProspect(): Promise<void> {
+    const record = this.archivedSelection();
+    const preview = this.deletionPreview();
+
+    if (!record || record.superseded ||
+        !preview?.executionEnabled || !preview.email ||
+        !preview.fingerprint ||
+        !this.deletionConfirmed() ||
+        this.deletionText() !== 'DELETE PROSPECT' ||
+        this.deletionBusy() || this.store.loading() ||
+        !this.store.dashboard()?.prospectArchiveEnabled) return;
+
+    if (!window.confirm(
+      'Permanently delete ' + record.name +
+      ' (' + preview.email + ')? This cannot be undone.'
+    )) return;
+
+    this.deletionBusy.set(true);
+
+    try {
+      const saved = await this.store.mutate(
+        this.store.api.prospectUrl(record.engagementId) +
+        '/delete-test',
+        {
+          confirmed: true,
+          permanentDeletionConfirmed: true,
+          email: preview.email,
+          confirmationText: this.deletionText(),
+          fingerprint: preview.fingerprint
+        },
+        'Prospect permanently deleted. Audit history retained.'
+      );
+
+      this.clearDeletion();
+
+      if (saved) await this.changeMode('archived');
+    } finally {
+      this.deletionBusy.set(false);
+    }
+  }
+
+  private sequence = 0;
+
+  reset(): void {
+    this.clearDeletion();
+    this.sequence++;
+    this.selected.set(null);
+    this.inspection.set(null);
+    this.archivedSelection.set(null);
+    this.confirmed.set(false);
+    this.reason.set('');
+    this.error.set('');
+  }
+
+  async inspect(p: Prospect): Promise<void> {
+    this.reset();
+
+    const sequence = this.sequence;
+
+    this.selected.set(p);
+
+    try {
+      const result =
+        await this.store.api.archiveInspection(p.id);
+
+      if (sequence === this.sequence) {
+        this.inspection.set(result);
+      }
+    } catch (error) {
+      if (sequence === this.sequence) {
+        this.error.set(this.store.api.errorMessage(error));
+      }
+    }
+  }
+
+  async changeMode(mode: string): Promise<void> {
+    this.reset();
+    this.mode.set(mode);
+
+    if (mode === 'archived') {
+      try {
+        const data = await this.store.api.archived();
+        this.archived.set(data.records);
+      } catch (error) {
+        this.error.set(this.store.api.errorMessage(error));
+      }
+    }
+  }
+
+  selectArchived(p: ArchivedProspect): void {
+    this.reset();
+    this.archivedSelection.set(p);
+  }
+
+  guidance(reason: string): string {
+    if (/appointment|tour|booking/i.test(reason)) {
+      return 'Review the original booking and record its actual outcome or cancellation. Do not create duplicate appointments.';
+    }
+
+    if (/lifecycle/i.test(reason)) {
+      return 'Review the current rental milestone. Record only verified events or use an eligible closure workflow.';
+    }
+
+    if (/application|lease/i.test(reason)) {
+      return 'Review the associated application or lease dependency. Do not approve or complete a record just to enable archiving.';
+    }
+
+    return 'Review the protected dependency before attempting this operation.';
+  }
+
+  async save(): Promise<void> {
+    const record = this.mode() === 'active'
+      ? this.inspection()
+      : this.archivedSelection();
+
+    if (!record || !this.confirmed() ||
+        this.reason().trim().length < 3) return;
+
+    if (this.mode() === 'active' &&
+        !this.inspection()?.canArchive) return;
+
+    if (this.archivedSelection()?.superseded) return;
+
+    const saved = await this.store.mutate(
+      this.store.api.prospectUrl(record.engagementId)
+        + '/archive',
+      {
+        action: this.mode() === 'active'
+          ? 'archive' : 'restore',
+        reason: this.reason(),
+        confirmed: true,
+        expectedVersion: record.version
+      },
+      'Archive operation completed.'
+    );
+
+    if (saved) await this.changeMode(this.mode());
+  }
+}

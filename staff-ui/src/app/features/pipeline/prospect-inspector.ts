@@ -1,0 +1,237 @@
+import {
+  Component,
+  effect,
+  inject,
+  input,
+  signal
+} from '@angular/core';
+
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+
+import { ProspectHistory } from '../history/prospect-history';
+import { formatDetroitTime } from '../../core/appointment-time';
+import { eligibleMilestones } from '../milestones/milestone-policy';
+import { WorkspaceNavigation } from '../../core/workspace-navigation';
+import { WorkspaceActions } from '../../core/workspace-actions';
+import { CrmStore } from '../../core/crm-store';
+
+import {
+  Prospect,
+  EditableContact,
+  EditableInquiry,
+  propertyLabel
+} from '../../core/models';
+
+import { StatusChip } from '../../shared/status-chip';
+
+@Component({
+  selector: 'crm-prospect-inspector',
+  standalone: true,
+  imports: [CommonModule, FormsModule, StatusChip, ProspectHistory],
+  templateUrl: './prospect-inspector.html'
+})
+export class ProspectInspector {
+  readonly store = inject(CrmStore);
+  readonly actions = inject(WorkspaceActions);
+  readonly navigation = inject(WorkspaceNavigation);
+
+  openLeaseTools(): void {
+    this.navigation.openLeases(this.prospect().id);
+  }
+
+
+  readonly copied = signal(false);
+
+  async copyEmail(): Promise<void> {
+    const email = this.contact()?.email
+      || this.prospect().contact?.email;
+
+    if (!email) return;
+
+    try {
+      await navigator.clipboard.writeText(email);
+      this.copied.set(true);
+    } catch {
+      this.error.set('Unable to copy email.');
+    }
+  }
+  readonly prospect = input.required<Prospect>();
+  readonly propertyLabel = propertyLabel;
+  readonly formatTime = formatDetroitTime;
+
+  readonly tab = signal('Details');
+
+  readonly contact = signal<EditableContact | null>(null);
+  readonly inquiry = signal<EditableInquiry | null>(null);
+
+  readonly error = signal('');
+  readonly busy = signal(false);
+
+  readonly contactEditing = signal(false);
+  readonly inquiryEditing = signal(false);
+
+  readonly confirmed = signal(false);
+
+  private sequence = 0;
+
+  constructor() {
+    effect(() => {
+      const p = this.prospect();
+
+      this.contact.set(null);
+      this.inquiry.set(null);
+      this.contactEditing.set(false);
+      this.inquiryEditing.set(false);
+      this.confirmed.set(false);
+      this.error.set('');
+
+      void this.load(p.id);
+    });
+  }
+
+  async load(id: string): Promise<void> {
+    const sequence = ++this.sequence;
+
+    if (!this.store.dashboard()?.ownerProspectsEnabled) {
+      return;
+    }
+
+    try {
+      const contact = await this.store.api.contact(id);
+
+      if (sequence !== this.sequence) return;
+
+      this.contact.set(contact);
+
+      if (this.store.dashboard()?.fullContactEditEnabled) {
+        const inquiry = await this.store.api.inquiry(id);
+
+        if (sequence !== this.sequence) return;
+
+        this.inquiry.set(inquiry);
+      }
+    } catch (error) {
+      if (sequence === this.sequence) {
+        this.error.set(
+          this.store.api.errorMessage(error)
+        );
+      }
+    }
+  }
+
+  async saveContact(): Promise<void> {
+    const record = this.contact();
+
+    if (!record || !this.confirmed() || this.busy()) {
+      return;
+    }
+
+    if (!/^c_[a-f0-9]{40}$/.test(record.contactId)) {
+      this.error.set('Invalid contact reference');
+      return;
+    }
+
+    this.busy.set(true);
+
+    const live = this.store.dashboard()?.workspace === 'live';
+
+    const full =
+      this.store.dashboard()?.fullContactEditEnabled;
+
+    try {
+      const saved = await this.store.mutate(
+        '/api/staff/prospects/' + record.contactId,
+        {
+          name: record.name,
+          ...(!live || full
+            ? { email: record.email ?? '' } : {}),
+          ...(live && full
+            ? { phone: record.phone ?? '' } : {}),
+          expectedVersion: record.version,
+          confirmed: true
+        },
+        'Contact updated. Rental history preserved.'
+      );
+
+      if (saved) {
+        this.contactEditing.set(false);
+        this.confirmed.set(false);
+      }
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async saveInquiry(): Promise<void> {
+    const record = this.inquiry();
+
+    if (!record || !this.confirmed() || this.busy()) {
+      return;
+    }
+
+    if (record.engagementId !== this.prospect().id) {
+      this.error.set('Inquiry selection changed.');
+      return;
+    }
+
+    this.busy.set(true);
+
+    try {
+      const saved = await this.store.mutate(
+        this.store.api.prospectUrl(record.engagementId)
+          + '/edit',
+        {
+          targetId: record.targetId,
+          interest: record.interest,
+          source: record.source,
+          staffNotes: record.staffNotes,
+          expectedVersion: record.version,
+          confirmed: true
+        },
+        'Rental inquiry updated.'
+      );
+
+      if (saved) {
+        this.inquiryEditing.set(false);
+        this.confirmed.set(false);
+      }
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  cancelEdit(): void {
+    this.contactEditing.set(false);
+    this.inquiryEditing.set(false);
+    this.confirmed.set(false);
+    void this.load(this.prospect().id);
+  }
+
+  milestoneAvailable(): boolean {
+    const data = this.store.dashboard();
+    const p = this.prospect();
+
+    return eligibleMilestones(
+      p.stage,
+      data?.workspace ?? '',
+      data?.actionsEnabled === true,
+      data?.phase24Enabled === true
+    ).length > 0 ||
+    (
+      data?.workspace === 'live' &&
+      data.phase24Enabled === true &&
+      p.handoff?.decision?.status === 'approved' &&
+      !['DENIED','WITHDRAWN'].includes(p.stage)
+    ) ||
+    (
+      data?.workspace === 'live' &&
+      data.outcomeActionsEnabled === true &&
+      p.stage === 'TOUR_SCHEDULED' &&
+      (data.outcomeBookings ?? []).some(
+        b => b.engagementId === p.id
+      )
+    );
+  }
+
+}

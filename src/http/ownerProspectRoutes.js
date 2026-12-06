@@ -46,6 +46,15 @@ const {
   assignProspectUnit
 }=require("../crm/ownerPropertyCatalog");
 
+const {
+  inspectPlanning,
+  savePlanning
+}=require("../crm/staffProspectPlanning");
+
+const {
+  inspectProspectHistory
+}=require("../crm/staffProspectHistory");
+
 const fail = (status,message) =>
   Object.assign(new Error(message),{status});
 
@@ -239,6 +248,14 @@ async function handleOwnerProspectRoute({
     /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/unit$/
   );
 
+  const planningPath=pathname.match(
+    /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/planning$/
+  );
+
+  const historyPath=pathname.match(
+    /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/history$/
+  );
+
   const combinedPath=templatesPath ||
     catalogPath || personalizedPath || unitPath;
 
@@ -249,8 +266,15 @@ async function handleOwnerProspectRoute({
       !engagementPath && !tourPath &&
       !archivePath && !archiveList &&
       !editEngagementPath && !deleteTestPath &&
-      !combinedPath) {
+      !combinedPath &&
+      !planningPath && !historyPath) {
     return false;
+  }
+
+  if((planningPath || historyPath) &&
+     env.PHASE26_ANGULAR_STAFF_ENABLED!=="true"){
+    reply(res,404,{error:"Not found"});
+    return true;
   }
 
   if(combinedPath &&
@@ -336,6 +360,15 @@ async function handleOwnerProspectRoute({
   const tourReading=tourPath && req.method==="GET";
   const tourWriting=tourPath && req.method==="POST";
 
+  const planningReading=
+    planningPath && req.method==="GET";
+
+  const planningWriting=
+    planningPath && req.method==="POST";
+
+  const historyReading=
+    historyPath && req.method==="GET";
+
   const creating = collection && req.method === "POST";
   const editing = contactPath && req.method === "POST";
   const reading = (contactPath || engagementPath) &&
@@ -347,7 +380,9 @@ async function handleOwnerProspectRoute({
       !archiveListing &&
       !engagementReading && !engagementWriting &&
       !deleteReading && !deleteWriting &&
-      !combinedReading && !combinedWriting) {
+      !combinedReading && !combinedWriting &&
+      !planningReading && !planningWriting &&
+      !historyReading) {
     reply(res,405,{error:"Method not allowed"});
     return true;
   }
@@ -355,7 +390,7 @@ async function handleOwnerProspectRoute({
   if (creating || editing ||
       tourWriting || archiveWriting ||
       engagementWriting || deleteWriting ||
-      combinedWriting) {
+      combinedWriting || planningWriting) {
     if (!env.PUBLIC_ORIGIN ||
         req.headers.origin !== env.PUBLIC_ORIGIN ||
         req.headers["sec-fetch-site"] === "cross-site") {
@@ -399,6 +434,39 @@ async function handleOwnerProspectRoute({
   }
 
   try {
+    if(planningReading || planningWriting ||
+       historyReading){
+
+      const id=(planningPath || historyPath)[1];
+
+      const row=await crm.store.get(
+        "engagements",id
+      );
+
+      if(!row ||
+         row.value.archivedAt ||
+         row.value.domain!=="rental" ||
+         (row.value.scope &&
+          row.value.scope!==expectedScope)){
+        throw fail(404,"Inquiry unavailable");
+      }
+
+      await loadContact(
+        crm,row.value.contactId,live
+      );
+
+      const result=historyReading
+        ?await inspectProspectHistory(crm,id,{actor})
+        :planningReading
+          ?await inspectPlanning(crm,id,{actor})
+          :await savePlanning(
+            crm,id,await readBody(req),{actor}
+          );
+
+      reply(res,200,result);
+      return true;
+    }
+
     if(combinedPath){
       let result;
 
