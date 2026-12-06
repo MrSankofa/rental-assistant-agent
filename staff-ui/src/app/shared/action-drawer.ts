@@ -90,6 +90,8 @@ export class ActionDrawer {
       if (!element) return;
 
       if (request && !element.open) {
+        this.store.notice.set('');
+        this.store.error.set('');
         element.showModal();
       }
 

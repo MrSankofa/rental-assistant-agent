@@ -323,8 +323,21 @@ import {
            !parallelEnabled() &&
            !outcomeBookings().length) {
         <p class="warning">
-          No authorized milestone actions are currently
-          available for this prospect.
+          @if (p.stage === 'TOUR_SCHEDULED') {
+            Use Schedule / update tour to manage a manual
+            appointment. Completion and no-show require
+            the appointment to have ended.
+          } @else {
+            No authorized milestone action is currently
+            available for this prospect.
+          }
+
+          @if (!live()) {
+            <p>
+              Staging supports limited general lifecycle
+              transitions. Production rules remain protected.
+            </p>
+          }
         </p>
       }
     }

@@ -81,6 +81,7 @@ function projectPlanning(row) {
 
   return {
     engagementId:e.id,
+    staffNotes:e.staffNotes||"",
     preferredMoveInDate:e.preferredMoveInDate||null,
     staffMilestoneDueAt:e.staffMilestoneDueAt||null,
     stage:e.stage,
@@ -102,6 +103,7 @@ async function savePlanning(
   const allowed=new Set([
     "preferredMoveInDate",
     "staffMilestoneDueAt",
+    "staffNotes",
     "expectedVersion",
     "confirmed"
   ]);
@@ -127,6 +129,14 @@ async function savePlanning(
     body.staffMilestoneDueAt
   );
 
+  if(Object.hasOwn(body,"staffNotes") &&
+     (
+       typeof body.staffNotes!=="string" ||
+       body.staffNotes.trim().length>2000
+     )){
+    throw fail(400,"Invalid staff notes");
+  }
+
   const row=await loadEngagement(crm,id,actor);
 
   if(row.version!==body.expectedVersion){
@@ -137,6 +147,9 @@ async function savePlanning(
     ...row.value,
     preferredMoveInDate,
     staffMilestoneDueAt,
+    ...(Object.hasOwn(body,"staffNotes")
+      ? {staffNotes:body.staffNotes.trim()}
+      : {}),
     staffPlanningUpdatedAt:now.toISOString(),
     staffPlanningUpdatedBy:actor
   };

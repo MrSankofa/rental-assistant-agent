@@ -2,8 +2,16 @@
 
   <aside class="sidebar">
     <div class="brand">
-      <strong>Rental<br>Assistant</strong>
-      <small>Altruistic Development</small>
+      <img class="brand-mark"
+           src="logo-mark-64.png"
+           alt=""
+           width="44"
+           height="44">
+
+      <div class="brand-wordmark">
+        <strong>Rental Assistant</strong>
+        <small>An Altruistic Development Product</small>
+      </div>
     </div>
 
     <nav aria-label="Main navigation">
@@ -195,11 +203,27 @@
         <input name="phone" type="tel"
                [(ngModel)]="prospect.phone"
                [disabled]="store.dashboard()?.workspace !== 'live'">
+
+        @if (store.dashboard()?.workspace !== 'live') {
+          <small>Phone numbers are disabled in fictional staging.</small>
+        }
       </label>
 
       <label>Lead source
-        <input name="source" required maxlength="80"
-               [(ngModel)]="prospect.source">
+        <select name="source" required
+                [(ngModel)]="prospect.source">
+          <option value="Zillow">Zillow</option>
+          <option value="Facebook Marketplace">
+            Facebook Marketplace
+          </option>
+          <option value="Furnished Finder">Furnished Finder</option>
+          <option value="Craigslist">Craigslist</option>
+          <option value="Airbnb">Airbnb</option>
+          <option value="Email">Email</option>
+          <option value="Phone">Phone</option>
+          <option value="Referral">Referral</option>
+          <option value="Other">Other</option>
+        </select>
       </label>
 
       <label>External reference

@@ -12,6 +12,12 @@ import {
 
 import { FormsModule } from '@angular/forms';
 
+import {
+  BOARD_GROUPS,
+  boardGroup,
+  requiresAttention
+} from '../../core/pipeline-policy';
+
 import { WorkspaceActions } from '../../core/workspace-actions';
 import { CrmStore } from '../../core/crm-store';
 
@@ -82,13 +88,7 @@ export class Pipeline {
   );
 
   needsAttention(p: Prospect): boolean {
-    return this.store.dashboard()?.tasks.some(
-      t => t.engagementId === p.id &&
-        [
-          'pending-approval',
-          'awaiting-application-link'
-        ].includes(t.status)
-    ) ?? false;
+    return requiresAttention(p.stage);
   }
 
   readonly filtered = computed(() => {
@@ -145,6 +145,30 @@ export class Pipeline {
       rows: this.filtered().filter(p => p.stage === stage)
     })).filter(group => group.rows.length)
   );
+
+  readonly boardGroups = computed(() => {
+    const rows=this.filtered();
+
+    const groups=BOARD_GROUPS.map(group=>({
+      stage:group.stage,
+      rows:rows.filter(
+        p=>boardGroup(p.stage)===group.stage
+      )
+    }));
+
+    const exceptions=rows.filter(
+      p=>boardGroup(p.stage)==='Exceptions / other'
+    );
+
+    if(exceptions.length){
+      groups.push({
+        stage:'Exceptions / other',
+        rows:exceptions
+      });
+    }
+
+    return groups;
+  });
 
   readonly metrics = computed(() => {
     const data = this.store.dashboard();
@@ -226,9 +250,19 @@ export class Pipeline {
   }
 
   rent(p: Prospect): number | null {
-    const row = this.store.offerings().find(
-      item => item.offeringId === p.requestedOfferingId
+    const offers=this.store.offerings();
+
+    const exact=offers.find(
+      item=>item.offeringId===p.requestedOfferingId
     );
+
+    const matching=offers.filter(
+      item=>item.propertyId===p.property
+    );
+
+    const row=exact ??
+      (!p.requestedOfferingId && matching.length===1
+        ? matching[0] : undefined);
 
     return row?.rentCents == null
       ? null : row.rentCents / 100;

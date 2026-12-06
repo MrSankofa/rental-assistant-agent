@@ -56,6 +56,7 @@ function summarizeDashboard(contacts, engagements, tasks, {deliveryMode="disable
       id:e.id, property:e.targetId, interest:e.interest||"", stage:e.stage,
       nextAction:e.nextAction||"", updatedAt:e.updatedAt, createdAt:e.createdAt,
       source:e.source||"",
+      staffNotes:e.staffNotes||"",
       requestedOfferingId:e.requestedOfferingId||null,
       preferredMoveInDate:e.preferredMoveInDate||null,
       staffMilestoneDueAt:e.staffMilestoneDueAt||null,

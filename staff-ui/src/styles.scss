@@ -1245,3 +1245,252 @@ th,td {
 .communication-record small {
   margin-top: 4px;
 }
+
+/* Shared Altruistic Development Rental Assistant branding */
+
+:root {
+  --brand: #245bd5;
+  --sidebar: #172337;
+  --surface: #ffffff;
+  --border: #dce4ef;
+  --muted: #56657a;
+  --navy: #172337;
+  --ink: #1c2b42;
+  --selection: #edf4ff;
+
+  color: var(--ink);
+  background: #f4f6fa;
+}
+
+.sidebar {
+  background: var(--navy);
+}
+
+.brand {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 11px;
+  padding-bottom: 22px;
+}
+
+.brand-mark {
+  flex-shrink: 0;
+  border-radius: 9px;
+  object-fit: contain;
+}
+
+.brand-wordmark {
+  min-width: 0;
+}
+
+.brand strong {
+  font-size: 20px;
+  line-height: 1.15;
+  letter-spacing: -.4px;
+}
+
+.brand small {
+  color: #c2cede;
+  line-height: 1.5;
+  font-size: 11px;
+}
+
+.sidebar nav button {
+  color: #e1e8f2;
+}
+
+.sidebar nav button.active {
+  background: #245bd5;
+  color: white;
+}
+
+.sidebar nav button:not(.active):hover {
+  background: #273b57;
+}
+
+.sidebar-footer small,
+.sidebar-footer a {
+  color: #c2cede;
+}
+
+button,
+.button {
+  color: var(--ink);
+}
+
+button:hover,
+.button:hover {
+  background: #edf4ff;
+}
+
+button.primary:hover {
+  background: #1947ad;
+}
+
+input:not([type=checkbox]),
+select,
+textarea {
+  border-color: var(--border);
+  color: var(--ink);
+}
+
+:focus-visible,
+.switch-label input:focus-visible + .switch-track {
+  outline-color: #245bd5;
+}
+
+.prospect-table tr.selected td {
+  background: var(--selection);
+  border-top-color: #91afe8;
+  border-bottom-color: #91afe8;
+}
+
+.prospect-table tr.selected td:first-child,
+.prospect-table tr.selected td:last-child {
+  border-left-color: #91afe8;
+  border-right-color: #91afe8;
+}
+
+.avatar,
+.property-avatar,
+.property-thumbnail {
+  background: #dfeaff;
+  color: #2755a1;
+}
+
+thead,
+.segmented,
+.next-milestone,
+.readonly-field,
+.notes {
+  background: #f5f7fb;
+  border-color: var(--border);
+}
+
+th,
+.tabs button {
+  color: var(--muted);
+}
+
+.tabs button.active {
+  color: var(--brand);
+}
+
+.record-summary,
+.inline-editor {
+  background: #f1f6ff;
+  border-color: #c4d5f1;
+}
+
+.record-list-item.selected,
+.board-card:hover {
+  background: #edf4ff;
+  border-color: #91afe8;
+}
+
+.stage-group {
+  background: #eaf0f7;
+}
+
+.kanban {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  align-items: stretch;
+  padding-bottom: 12px;
+}
+
+.kanban .stage-group {
+  flex: 1 0 168px;
+  min-width: 168px;
+}
+
+.stage-group header {
+  gap: 8px;
+  min-height: 34px;
+}
+
+.board-card {
+  align-items: flex-start;
+}
+
+.empty-board-group {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 18px 6px;
+  text-align: center;
+}
+
+.inspector-sticky-header {
+  position: sticky;
+  top: -14px;
+  background: white;
+  padding-top: 14px;
+  margin-top: -14px;
+  z-index: 5;
+  box-shadow: 0 5px 8px #17233705;
+}
+
+.contact-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--muted);
+  font-size: 11px;
+  padding-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+
+.private-notes-section {
+  margin: 12px 0 16px;
+}
+
+.private-notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.private-notes-section > small {
+  margin-top: 5px;
+}
+
+.action-drawer {
+  color: var(--ink);
+}
+
+.action-drawer::backdrop,
+.drawer-backdrop {
+  background: #17233766;
+}
+
+/* Retain green as a success semantic, rather than brand color. */
+.notice {
+  background: #e8f5ed;
+  color: #22673b;
+}
+
+@media (max-width: 950px) {
+  .inspector-sticky-header {
+    top: -18px;
+    padding-top: 18px;
+    margin-top: -18px;
+  }
+}
+
+@media (max-width: 680px) {
+  .brand {
+    flex-direction: row;
+    align-items: center;
+    padding-bottom: 10px;
+  }
+
+  .brand-mark {
+    width: 36px;
+    height: 36px;
+  }
+
+  .brand strong {
+    font-size: 17px;
+  }
+}

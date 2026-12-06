@@ -149,4 +149,46 @@ describe("Staff prospect planning",()=>{
   ])("rejects invalid deadline %s",value=>{
     expect(()=>validateDeadline(value)).toThrow();
   });
+
+  test("updates private staff notes without changing lifecycle",
+    async()=>{
+
+    await savePlanning(
+      crm,id,request({
+        staffNotes:"Fictional staff notes updated."
+      }),{actor}
+    );
+
+    const row=await crm.store.get("engagements",id);
+
+    expect(row.value.staffNotes)
+      .toBe("Fictional staff notes updated.");
+
+    expect(row.value.stage)
+      .toBe("APPLICATION_INVITED");
+
+    expect(await crm.store.list("tasks"))
+      .toEqual([]);
+  });
+
+  test("rejects oversized private notes",async()=>{
+    await expect(
+      savePlanning(
+        crm,id,request({
+          staffNotes:"a".repeat(2001)
+        }),{actor}
+      )
+    ).rejects.toMatchObject({status:400});
+  });
+
+  test("rejects non-string notes",async()=>{
+    await expect(
+      savePlanning(
+        crm,id,request({
+          staffNotes:{unexpected:"value"}
+        }),{actor}
+      )
+    ).rejects.toMatchObject({status:400});
+  });
+
 });

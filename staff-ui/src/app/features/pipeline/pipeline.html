@@ -272,10 +272,16 @@
       <div [class.kanban]="view() === 'board'"
            class="stage-groups">
 
-        @for (group of groups(); track group.stage) {
+        @for (group of
+          (view() === 'board' ? boardGroups() : groups());
+          track group.stage) {
           <section class="stage-group">
             <header>
-              <crm-status [stage]="group.stage"/>
+              @if (view() === 'board') {
+                <strong>{{ group.stage }}</strong>
+              } @else {
+                <crm-status [stage]="group.stage"/>
+              }
               <span>{{ group.rows.length }}</span>
             </header>
 
@@ -284,8 +290,11 @@
                       (click)="select(p)">
                 <strong>{{ p.contact?.name }}</strong>
                 <small>{{ propertyLabel(p.property) }}</small>
+                <crm-status [stage]="p.stage"/>
                 <span>{{ p.nextAction }}</span>
               </button>
+            } @empty {
+              <p class="empty-board-group">No prospects</p>
             }
           </section>
         }

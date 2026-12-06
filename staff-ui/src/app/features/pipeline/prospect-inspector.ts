@@ -43,6 +43,111 @@ export class ProspectInspector {
 
   readonly copied = signal(false);
 
+  readonly notesEditing = signal(false);
+  readonly notesBusy = signal(false);
+  readonly notesError = signal('');
+
+  notesDraft = '';
+
+  private notesRecord: {
+    engagementId: string;
+    version: string;
+    preferredMoveInDate: string | null;
+    staffMilestoneDueAt: string | null;
+    staffNotes: string;
+  } | null = null;
+
+  async editNotes(): Promise<void> {
+    if (!this.store.dashboard()?.planningEnabled ||
+        this.notesBusy() || this.store.loading()) return;
+
+    const id=this.prospect().id;
+
+    this.notesBusy.set(true);
+    this.notesError.set('');
+
+    try {
+      const row=await this.store.api.get<{
+        engagementId: string;
+        version: string;
+        preferredMoveInDate: string | null;
+        staffMilestoneDueAt: string | null;
+        staffNotes: string;
+      }>(
+        this.store.api.prospectUrl(id)+'/planning'
+      );
+
+      if (this.prospect().id!==id ||
+          row.engagementId!==id) return;
+
+      this.notesRecord=row;
+      this.notesDraft=row.staffNotes || '';
+      this.notesEditing.set(true);
+    } catch(error) {
+      this.notesError.set(
+        this.store.api.errorMessage(error)
+      );
+    } finally {
+      this.notesBusy.set(false);
+    }
+  }
+
+  cancelNotes(): void {
+    this.notesEditing.set(false);
+    this.notesRecord=null;
+    this.notesDraft='';
+    this.notesError.set('');
+  }
+
+  async saveNotes(): Promise<void> {
+    const row=this.notesRecord;
+
+    if (!row || this.notesBusy() ||
+        this.store.loading() ||
+        !this.store.dashboard()?.planningEnabled ||
+        row.engagementId!==this.prospect().id) return;
+
+    if (this.notesDraft.trim().length>2000) {
+      this.notesError.set(
+        'Staff notes cannot exceed 2,000 characters.'
+      );
+      return;
+    }
+
+    this.notesBusy.set(true);
+
+    try {
+      const saved=await this.store.mutate(
+        this.store.api.prospectUrl(row.engagementId)
+          +'/planning',
+        {
+          preferredMoveInDate:row.preferredMoveInDate,
+          staffMilestoneDueAt:row.staffMilestoneDueAt,
+          staffNotes:this.notesDraft.trim(),
+          expectedVersion:row.version,
+          confirmed:true
+        },
+        'Private staff notes saved.'
+      );
+
+      if(saved) this.cancelNotes();
+      else this.notesError.set(this.store.error());
+    } finally {
+      this.notesBusy.set(false);
+    }
+  }
+
+  unitName(): string {
+    const id=this.prospect().requestedOfferingId;
+
+    if(!id) return 'Not assigned';
+
+    return this.store.offerings().find(
+      row=>row.offeringId===id
+    )?.label || 'Assigned offering unavailable';
+  }
+
+
   async copyEmail(): Promise<void> {
     const email = this.contact()?.email
       || this.prospect().contact?.email;
@@ -78,6 +183,9 @@ export class ProspectInspector {
   constructor() {
     effect(() => {
       const p = this.prospect();
+
+      this.cancelNotes();
+      this.copied.set(false);
 
       this.contact.set(null);
       this.inquiry.set(null);

@@ -107,9 +107,9 @@ interface TourState {
 
               <label>Duration (minutes)
                 <input type="number"
-                       min="15"
-                       max="120"
-                       step="15"
+                       min="5"
+                       max="240"
+                       step="1"
                        required
                        name="duration"
                        [(ngModel)]="duration"
@@ -128,6 +128,21 @@ interface TourState {
                 }
               </select>
             </label>
+          }
+
+          @if (action() === 'schedule' ||
+               action() === 'reschedule') {
+            <small>
+              Choose a future Detroit appointment time.
+              Duration must be between 5 and 240 minutes.
+            </small>
+
+            @if (duration < 5 || duration > 240 ||
+                 !duration) {
+              <p class="warning">
+                Enter a valid appointment duration.
+              </p>
+            }
           }
 
           <p class="muted">
@@ -266,6 +281,7 @@ export class TourEditor {
 
       this.state.set(result);
       this.action.set(this.actions()[0] ?? '');
+      this.prefillAppointment();
     } catch (error) {
       if (sequence === this.sequence) {
         this.error.set(this.store.api.errorMessage(error));
@@ -277,9 +293,47 @@ export class TourEditor {
     }
   }
 
+  prefillAppointment(): void {
+    if(this.action()!=='reschedule') return;
+
+    const booking=this.eligibleManual();
+
+    if(!booking) return;
+
+    const start=new Date(booking.startsAt);
+    const end=new Date(booking.endsAt);
+
+    if(!Number.isFinite(start.getTime()) ||
+       !Number.isFinite(end.getTime())) return;
+
+    const parts=Object.fromEntries(
+      new Intl.DateTimeFormat('en-CA',{
+        timeZone:'America/Detroit',
+        year:'numeric',
+        month:'2-digit',
+        day:'2-digit',
+        hour:'2-digit',
+        minute:'2-digit',
+        hourCycle:'h23'
+      }).formatToParts(start)
+        .map(part=>[part.type,part.value])
+    );
+
+    this.date=parts['year']+'-'+
+      parts['month']+'-'+parts['day'];
+
+    this.time=parts['hour']+':'+parts['minute'];
+
+    this.duration=Math.round(
+      (end.getTime()-start.getTime())/60000
+    );
+  }
+
   changeAction(value: string): void {
     this.action.set(value);
     this.confirmed.set(false);
+    this.error.set('');
+    this.prefillAppointment();
   }
 
   async save(): Promise<void> {
@@ -313,13 +367,19 @@ export class TourEditor {
 
       if (['schedule', 'reschedule'].includes(action)) {
         if (!Number.isInteger(this.duration) ||
-            this.duration < 15 || this.duration > 120) {
-          throw Error('Choose a valid appointment duration.');
+            this.duration < 5 || this.duration > 240) {
+          throw Error('Appointment duration must be 5-240 minutes.');
         }
 
         const start = detroitAppointmentTime(
           this.date, this.time
         );
+
+        if(start.getTime()<Date.now()){
+          throw Error(
+            'Choose a future appointment time in Detroit.'
+          );
+        }
 
         body['startsAt'] = start.toISOString();
 
