@@ -74,6 +74,109 @@
       }
     </section>
 
+    @if (reconciliation(); as report) {
+      <section class="calendly-reconciliation"
+               aria-label="Calendly reconciliation">
+
+        <div class="reconciliation-heading">
+          <strong>Calendly appointments</strong>
+          @if (report.assessedAt) {
+            <small>
+              Checked {{ report.assessedAt | date:'MMM d, h:mm a' }}
+            </small>
+          }
+        </div>
+
+        @if (report.coverage === 'unavailable') {
+          <p role="status" class="reconciliation-warning">
+            Appointment reconciliation is temporarily unavailable.
+            Other CRM features remain accessible.
+          </p>
+        } @else {
+          @if (report.counts; as counts) {
+            <div class="reconciliation-counts">
+              <div>
+                <strong>{{ counts.upcoming }}</strong>
+                <small>Upcoming</small>
+              </div>
+              <div>
+                <strong>{{ counts.inProgress }}</strong>
+                <small>In progress</small>
+              </div>
+              <div>
+                <strong>{{ counts.outcomesRequired }}</strong>
+                <small>Outcomes needed</small>
+              </div>
+              <div>
+                <strong>{{ counts.recoveryCandidates }}</strong>
+                <small>Sync recovery</small>
+              </div>
+              <div>
+                <strong>{{ counts.staffReviewRequired }}</strong>
+                <small>Review required</small>
+              </div>
+            </div>
+          }
+
+          @if (operationalIssues().length) {
+            <div class="reconciliation-issues">
+              @for (issue of
+                operationalIssues().slice(0,visibleIssueCount());
+                track $index) {
+
+                <div class="reconciliation-issue">
+                  <div>
+                    <strong>{{ issue.label }}</strong>
+                    <small>
+                      {{ issue.propertyId
+                        ? propertyLabel(issue.propertyId)
+                        : 'Property requires review' }}
+                      @if (issue.startsAt) {
+                        · {{ issue.startsAt | date:'MMM d, h:mm a' }}
+                      }
+                    </small>
+
+                    @for (detail of
+                      issue.persistedExceptions ?? [];
+                      track detail.exceptionId) {
+                      @if (detail.classification !== issue.classification) {
+                        <small>{{ detail.label }}</small>
+                      }
+                    }
+
+                    @if (issue.requiresResolutionReview) {
+                      <small>
+                        Previously detected exception.
+                        Resolution confirmation pending.
+                      </small>
+                    }
+                  </div>
+
+                  @if (canOpenIssue(issue.engagementId)) {
+                    <button type="button"
+                            (click)="openIssue(issue.engagementId)">
+                      View prospect
+                    </button>
+                  } @else {
+                    <small>Staff review required</small>
+                  }
+                </div>
+              }
+
+              @if (operationalIssues().length > visibleIssueCount()) {
+                <button type="button"
+                        (click)="visibleIssueCount.set(visibleIssueCount()+5)">
+                  Show more
+                </button>
+              }
+            </div>
+          } @else {
+            <small>No Calendly exceptions currently detected.</small>
+          }
+        }
+      </section>
+    }
+
     <div class="view-toolbar">
       <div class="segmented">
         @for (mode of ['list','stage','board']; track mode) {
@@ -169,7 +272,7 @@
 
                 <td>
                   <span class="next-milestone">
-                    {{ p.nextAction || 'Review inquiry' }}
+                    {{ tourStatus(p) || p.nextAction || 'Review inquiry' }}
                     @if (dueAt(p); as due) {
                       <small>{{ due | date:'MMM d, h:mm a' }}</small>
                     }
@@ -234,7 +337,7 @@
             <small>{{ propertyLabel(p.property) }}</small>
             <small>{{ p.contact?.email }}</small>
             <crm-status [stage]="p.stage"/>
-            <small>{{ p.nextAction }}</small>
+            <small>{{ tourStatus(p) || p.nextAction }}</small>
           </span>
         </button>
       }
@@ -291,7 +394,7 @@
                 <strong>{{ p.contact?.name }}</strong>
                 <small>{{ propertyLabel(p.property) }}</small>
                 <crm-status [stage]="p.stage"/>
-                <span>{{ p.nextAction }}</span>
+                <span>{{ tourStatus(p) || p.nextAction }}</span>
               </button>
             } @empty {
               <p class="empty-board-group">No prospects</p>

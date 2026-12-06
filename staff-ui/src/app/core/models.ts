@@ -40,6 +40,47 @@ export interface Prospect {
   };
 }
 
+export interface CalendlyOperationalItem {
+  bookingId: string | null;
+  engagementId: string | null;
+  propertyId: string | null;
+  classification: string;
+  action: string;
+  label: string;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  lastDetectedAt?: string;
+  exceptionId?: string;
+  occurrences?: number;
+  persistedExceptionCount?: number;
+  persistedExceptions?: {
+    exceptionId: string;
+    classification: string;
+    label: string;
+    action: string;
+    occurrences: number;
+    lastDetectedAt: string;
+  }[];
+  requiresResolutionReview?: boolean;
+}
+
+export interface CalendlyReconciliation {
+  coverage: 'complete' | 'unavailable';
+  assessedAt?: string;
+  counts: {
+    upcoming: number;
+    inProgress: number;
+    outcomesRequired: number;
+    recoveryCandidates: number;
+    staffReviewRequired: number;
+    unresolvedHistorical: number;
+  } | null;
+  attentionEngagementIds: string[];
+  appointments: CalendlyOperationalItem[];
+  issues: CalendlyOperationalItem[];
+  historicalExceptions: CalendlyOperationalItem[];
+}
+
 export interface Dashboard {
   workspace: string;
   pipeline: Prospect[];
@@ -49,6 +90,7 @@ export interface Dashboard {
   angularStaffEnabled?: boolean;
   planningEnabled?: boolean;
   flexibleProgressEnabled?: boolean;
+  calendlyReconciliation?: CalendlyReconciliation | null;
 
   fullContactEditEnabled?: boolean;
   manualToursEnabled?: boolean;

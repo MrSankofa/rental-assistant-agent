@@ -1494,3 +1494,87 @@ th,
     font-size: 17px;
   }
 }
+
+
+/* Phase 27A reconciliation */
+.calendly-reconciliation {
+  background: #fff;
+  border: 1px solid #dce4ef;
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin: 14px 0;
+  color: #1c2b42;
+}
+
+.reconciliation-heading,
+.reconciliation-issue {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.reconciliation-heading small,
+.reconciliation-issue small {
+  color: #52627a;
+}
+
+.reconciliation-counts {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.reconciliation-counts > div {
+  background: #f4f6fa;
+  padding: 10px;
+  border-radius: 6px;
+}
+
+.reconciliation-counts strong,
+.reconciliation-counts small,
+.reconciliation-issue small {
+  display: block;
+}
+
+.reconciliation-counts strong {
+  font-size: 19px;
+}
+
+.reconciliation-counts small {
+  font-size: 12px;
+}
+
+.reconciliation-issue {
+  border-top: 1px solid #dce4ef;
+  padding: 10px 0;
+}
+
+.reconciliation-issue button,
+.reconciliation-issues > button {
+  background: #fff;
+  border: 1px solid #dce4ef;
+  border-radius: 6px;
+  padding: 7px 10px;
+  color: #245bd5;
+  cursor: pointer;
+}
+
+.reconciliation-warning {
+  color: #8a5300;
+  background: #fff8e8;
+  padding: 10px;
+  border-radius: 6px;
+}
+
+@media (max-width: 750px) {
+  .reconciliation-counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reconciliation-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

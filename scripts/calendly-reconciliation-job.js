@@ -1,0 +1,166 @@
+"use strict";
+
+const crypto=require("crypto");
+
+const {CRM}=require("../src/crm/workflows");
+
+const {
+  makeStore
+}=require("../src/crm/storage");
+
+const {
+  makeCalendlyApi
+}=require("../src/crm/calendlyApi");
+
+const {
+  runCalendlyReconciliation
+}=require("../src/crm/calendlyReconciliationRunner");
+
+const DEPLOYMENTS=Object.freeze({
+  "rental-calendly-reconciliation-staging":{
+    scope:"rental-staging",
+    database:"rental-email-staging"
+  },
+  "rental-calendly-reconciliation-live":{
+    scope:"rental-live",
+    database:"rental-leads-prod"
+  }
+});
+
+function validate(env){
+  const target=DEPLOYMENTS[env.CLOUD_RUN_JOB];
+
+  if(!target ||
+     env.GOOGLE_CLOUD_PROJECT!=="altruistic-platform" ||
+     env.CRM_BACKEND!=="firestore" ||
+     env.CRM_SCOPE!==target.scope ||
+     env.CRM_DATABASE!==target.database ||
+     env.CRM_DELIVERY_MODE!=="disabled" ||
+     env.CRM_PRODUCTION_EMAIL_ENABLED!=="false" ||
+     env.PHASE27_CALENDLY_RECONCILIATION_ENABLED!=="true" ||
+     env.RESEND_API_KEY ||
+     env.FIRESTORE_EMULATOR_HOST){
+    throw Error("Reconciliation job not authorized");
+  }
+
+  const live=target.scope==="rental-live";
+
+  if(live &&
+     env.PHASE27_CALENDLY_RECONCILIATION_LIVE_ENABLED!=="true"){
+    throw Error("Live reconciliation not authorized");
+  }
+
+  const mode=env.PHASE27_CALENDLY_JOB_MODE || "report";
+
+  if(!["report","observe","recover"].includes(mode)){
+    throw Error("Invalid reconciliation job mode");
+  }
+
+  if(mode!=="report" &&
+     env.PHASE27_CALENDLY_EXCEPTIONS_ENABLED!=="true"){
+    throw Error("Exception persistence not authorized");
+  }
+
+  if(mode==="recover"){
+    if(
+      env.PHASE27_CALENDLY_RECOVERY_ENABLED!=="true" ||
+      (
+        live &&
+        env.PHASE27_CALENDLY_RECOVERY_LIVE_ENABLED!=="true"
+      ) ||
+      typeof env.CALENDLY_API_TOKEN!=="string" ||
+      env.CALENDLY_API_TOKEN.length<16
+    ){
+      throw Error("Provider recovery not authorized");
+    }
+  }
+
+  return {
+    ...target,
+    mode,
+    applyRecovery:mode==="recover",
+    persistExceptions:mode!=="report"
+  };
+}
+
+function executionId(env){
+  if(env.CLOUD_RUN_EXECUTION){
+    return "run_"+crypto.createHash("sha256")
+      .update(env.CLOUD_RUN_EXECUTION)
+      .digest("hex").slice(0,40);
+  }
+
+  return crypto.randomUUID();
+}
+
+async function run({
+  env=process.env,
+  now=new Date(),
+  makeCrm=scope=>new CRM(makeStore(env),scope),
+  makeApi=makeCalendlyApi,
+  reconcile=runCalendlyReconciliation,
+  log=console.log
+}={}){
+  const config=validate(env);
+  const crm=makeCrm(config.scope);
+
+  const api=config.applyRecovery
+    ?makeApi({token:env.CALENDLY_API_TOKEN})
+    :null;
+
+  const result=await reconcile(crm,{
+    env,
+    now,
+    runId:executionId(env),
+    applyRecovery:config.applyRecovery,
+    persistExceptions:config.persistExceptions,
+    fetchProviderResources:
+      api?.fetchProviderResources
+  });
+
+  // Only aggregate operational information enters logs.
+  // Never log contact details, provider payloads or tokens.
+  const summary={
+    mode:config.mode,
+    scope:config.scope,
+    runId:result.runId,
+    inspected:result.inspected,
+    recoveryCandidates:result.recoveryCandidates,
+    recovered:result.recovered,
+    recoveryNeedsReview:result.recoveryNeedsReview,
+    retryRequired:result.retryRequired,
+    failures:result.failures,
+    exceptionsObserved:result.exceptionsObserved,
+    exceptionsCreated:result.exceptionsCreated,
+    exceptionsReopened:result.exceptionsReopened,
+    counts:result.counts,
+    deliveryEnabled:false
+  };
+
+  log(
+    "PHASE27_CALENDLY_RECONCILIATION",
+    JSON.stringify(summary)
+  );
+
+  if(result.failures>0 || result.retryRequired>0){
+    throw Error("Reconciliation requires retry");
+  }
+
+  return summary;
+}
+
+if(require.main===module){
+  run().catch(()=>{
+    console.error(
+      "PHASE27_CALENDLY_RECONCILIATION_FAILED"
+    );
+
+    process.exitCode=1;
+  });
+}
+
+module.exports={
+  validate,
+  executionId,
+  run
+};

@@ -45,6 +45,10 @@ const { overlayReminderStatus } =
   require("./src/crm/reminderPresentation");
 const { prepareDraft, editDraft, approveAndSend, deliveryMode } = require("./src/crm/messaging");
 const { staffEnabled, liveStaffEnabled, legacyAdminEnabled, summarizeDashboard } = require("./src/crm/staff");
+const {
+  buildCalendlyDashboard
+}=require("./src/crm/calendlyDashboard");
+
 const { stagingIntakeEnabled, requireStagingOrigin, validateFictionalIntake } = require("./src/crm/stagingIntake");
 const { stagingNextSteps } = require("./src/crm/prospectJourney");
 const { getPropertyInformation } = require("./dist/agent/tools");
@@ -350,6 +354,11 @@ const server = http.createServer(async (req, res) => {
           process.env.PHASE26_FLEXIBLE_PROGRESS_ENABLED==="true";
 
 
+
+        dashboard.calendlyReconciliation =
+          await buildCalendlyDashboard(crm,{
+            env:process.env
+          });
 
         dashboard.manualToursEnabled =
           manualToursEnabled(process.env);

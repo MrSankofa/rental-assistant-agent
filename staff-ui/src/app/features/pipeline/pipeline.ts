@@ -14,9 +14,13 @@ import { FormsModule } from '@angular/forms';
 
 import {
   BOARD_GROUPS,
-  boardGroup,
-  requiresAttention
+  boardGroup
 } from '../../core/pipeline-policy';
+
+import {
+  requiresOperationalAttention,
+  appointmentLabel
+} from '../../core/calendly-policy';
 
 import { WorkspaceActions } from '../../core/workspace-actions';
 import { CrmStore } from '../../core/crm-store';
@@ -87,8 +91,42 @@ export class Pipeline {
     )).sort()
   );
 
+  readonly reconciliation = computed(
+    () => this.store.dashboard()?.calendlyReconciliation
+  );
+
+  readonly operationalIssues = computed(() => {
+    const report=this.reconciliation();
+
+    return [
+      ...(report?.issues ?? []),
+      ...(report?.historicalExceptions ?? [])
+    ];
+  });
+
+  readonly visibleIssueCount = signal(5);
+
   needsAttention(p: Prospect): boolean {
-    return requiresAttention(p.stage);
+    return requiresOperationalAttention(
+      p.stage,p.id,this.reconciliation()
+    );
+  }
+
+  tourStatus(p: Prospect): string {
+    return appointmentLabel(
+      p.id,this.reconciliation()
+    );
+  }
+
+  canOpenIssue(id: string | null): boolean {
+    return !!id && this.store.prospects()
+      .some(p=>p.id===id);
+  }
+
+  openIssue(id: string | null): void {
+    if(this.canOpenIssue(id)){
+      this.store.selectedId.set(id);
+    }
   }
 
   readonly filtered = computed(() => {
@@ -189,7 +227,8 @@ export class Pipeline {
       },
       {
         label: 'Awaiting attention',
-        value: overview?.needsAttention ?? 0,
+        value: this.store.prospects()
+          .filter(p=>this.needsAttention(p)).length,
         tone: 'amber',
         icon: 'attention'
       },
