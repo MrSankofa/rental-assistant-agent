@@ -45,10 +45,11 @@ const pipeline=[
 
 let ownerEnabled=true;
 let leaseEnabled=false;
+let workspaceMode="live";
 
 function dashboard(){
   return {
-    workspace:"live",
+    workspace:workspaceMode,
     actionsEnabled:false,
     ownerProspectsEnabled:ownerEnabled,
     fullContactEditEnabled:ownerEnabled,
@@ -104,13 +105,86 @@ const server=http.createServer((req,res)=>{
 
   let value;
 
+  // This fixture must never perform real writes.
+  if(req.method!=="GET"){
+    res.writeHead(405,{
+      "Content-Type":"application/json"
+    });
+
+    return res.end(JSON.stringify({
+      error:"Browser fixture is read-only"
+    }));
+  }
+
+  if(url.pathname==="/favicon.ico"){
+    res.writeHead(204);
+    return res.end();
+  }
+
   if(url.pathname==="/api/staff/dashboard"){
     value=dashboard();
   }else if(url.pathname==="/api/staff/prospects/templates"){
     value={templates:[]};
   }else if(url.pathname==="/api/staff/prospects/property-catalog"){
     value={records:[],existingOfferings:[]};
+
+  }else if(url.pathname==="/api/staff/rental-inventory"){
+
+    value={
+      offerings:[
+        {
+          offeringId:"virginia-2a",
+          label:"Detroit Room 2A",
+          sharedResidence:true,
+          rentCents:60000,
+          moveInStatus:"future",
+          availableFrom:"2027-01-01",
+          acceptingInquiries:true,
+          acceptingTourRequests:true,
+          acceptingApplications:false,
+          listingUrl:null,
+          version:1
+        },
+        {
+          offeringId:"ziegler-home",
+          label:"Dearborn Heights",
+          sharedResidence:false,
+          rentCents:155000,
+          moveInStatus:"available",
+          availableFrom:null,
+          acceptingInquiries:true,
+          acceptingTourRequests:true,
+          acceptingApplications:false,
+          listingUrl:null,
+          version:1
+        }
+      ]
+    };
+
+  }else if(
+    url.pathname===
+      "/api/staff/prospects/by-engagement/"+firstId ||
+    url.pathname===
+      "/api/staff/prospects/by-engagement/"+secondId
+  ){
+
+    const entry=pipeline.find(
+      item=>url.pathname.endsWith(item.id)
+    );
+
+    value={
+      engagementId:entry.id,
+      name:entry.contact.name,
+      email:entry.contact.email,
+      phone:"",
+      version:1
+    };
+
   }else{
+    console.log(
+      "UNIMPLEMENTED_FIXTURE_ENDPOINT:",
+      req.method,url.pathname
+    );
     // No mutation endpoint is available in this fixture.
     res.writeHead(404,{
       "Content-Type":"application/json"
@@ -296,6 +370,77 @@ async function main(){
 
     console.log("SELECTED_PROSPECT_PANEL_PASS");
 
+    const search=page.getByRole("searchbox",{
+      name:"Search prospects"
+    });
+
+    await search.fill("Fictional First");
+
+    assert.equal(
+      await page.locator(
+        ".workspace-prospect-table tbody tr:visible"
+      ).count(),1
+    );
+
+    await search.fill("");
+
+    assert.equal(
+      await page.locator(
+        ".workspace-prospect-table tbody tr:visible"
+      ).count(),2
+    );
+
+    console.log("LOCAL_PROSPECT_SEARCH_PASS");
+
+    await page.locator(
+      ".workspace-prospect-detail"
+    ).getByRole("button",{
+      name:"Edit contact",exact:true
+    }).click();
+
+    await page.waitForSelector(
+      ".workspace-inline-editor"
+    );
+
+    await page.waitForFunction(()=>
+      document.getElementById("ownerEditName")
+        .value==="Fictional Second"
+    );
+
+    assert.equal(
+      await page.locator(
+        ".workspace-inline-editor #ownerEditContactForm"
+      ).isVisible(),true
+    );
+
+    assert.equal(
+      await page.locator("#workspacePageTitle")
+        .textContent(),"Pipeline"
+    );
+
+    console.log("CONTEXTUAL_INLINE_CONTACT_EDIT_PASS");
+
+    await page.locator(
+      ".workspace-inline-editor"
+    ).getByRole("button",{
+      name:"Close",exact:true
+    }).click();
+
+    assert.equal(
+      await page.locator(
+        ".workspace-inline-editor"
+      ).count(),0
+    );
+
+    assert.equal(
+      await page.locator(
+        "#ownerProspectSection #ownerEditSelection"
+      ).count(),1
+    );
+
+    console.log("INLINE_EDITOR_RESTORATION_PASS");
+
+
     for(const name of [
       "Tours","Messages","Properties",
       "Leases","Archive","Pipeline"
@@ -438,6 +583,141 @@ async function main(){
     await page.getByRole("navigation",{
       name:"Staff workspaces"
     }).getByRole("button",{
+      name:"Properties",exact:true
+    }).click();
+
+    const properties=page.locator(
+      "#workspace-properties"
+    );
+
+    await properties.getByRole("button",{
+      name:"Inventory",exact:true
+    }).click();
+
+    await page.locator("#inventoryLoad").click();
+
+    await page.waitForSelector(
+      ".workspace-inventory-layout"
+    );
+
+    assert.equal(
+      await page.locator(
+        ".workspace-inventory-detail article"
+      ).count(),1
+    );
+
+    assert.equal(
+      await page.locator(
+        ".workspace-inventory-detail h3"
+      ).textContent(),"Detroit Room 2A"
+    );
+
+    await page.locator(
+      ".workspace-inventory-list"
+    ).getByRole("button",{
+      name:/Dearborn Heights/
+    }).click();
+
+    assert.equal(
+      await page.locator(
+        ".workspace-inventory-detail h3"
+      ).textContent(),"Dearborn Heights"
+    );
+
+    console.log("SELECTED_PROPERTY_INSPECTOR_PASS");
+
+    for(const [label,id] of [
+      ["Properties & units","catalog"],
+      ["Room assignments","assignments"],
+      ["Application links","links"],
+      ["Inventory","inventory"]
+    ]){
+
+      await properties.getByRole("button",{
+        name:label,exact:true
+      }).click();
+
+      assert.equal(
+        await properties.locator(
+          '.workspace-subview[data-subview="'+id+'"]'
+        ).evaluate(element=>element.hidden),
+        false
+      );
+
+      assert.equal(
+        await properties.locator(
+          ".workspace-subview:not([hidden])"
+        ).count(),1
+      );
+
+      console.log("PROPERTY_SUBVIEW_PASS:",label);
+    }
+
+    await page.getByRole("navigation",{
+      name:"Staff workspaces"
+    }).getByRole("button",{
+      name:"Archive",exact:true
+    }).click();
+
+    const archive=page.locator(
+      "#workspace-archive"
+    );
+
+    await archive.getByRole("button",{
+      name:"Archived records",exact:true
+    }).click();
+
+    assert.equal(
+      await archive.locator(
+        '.workspace-subview[data-subview="archived"]'
+      ).isVisible(),true
+    );
+
+    await archive.getByRole("button",{
+      name:"Archive a prospect",exact:true
+    }).click();
+
+    assert.equal(
+      await page.locator(
+        "#archiveProspectSelection"
+      ).isVisible(),true
+    );
+
+    console.log("ARCHIVE_SUBNAVIGATION_PASS");
+
+    const guidance=await page.evaluate(()=>{
+
+      const host=document.createElement("div");
+
+      renderArchiveResolution(
+        host,
+        "Resolve the active tour appointment first",
+        "TOUR_SCHEDULED",
+        "e_"+"2".repeat(40)
+      );
+
+      return {
+        text:host.textContent,
+        action:host.querySelector("button")
+          ?.textContent
+      };
+    });
+
+    assert.match(
+      guidance.text,
+      /record its actual outcome/
+    );
+
+    assert.equal(
+      guidance.action,"Manage appointment"
+    );
+
+    console.log("ARCHIVE_RESOLUTION_GUIDANCE_PASS");
+
+
+    await page.getByRole("navigation",{
+      name:"Staff workspaces"
+    }).getByRole("button",{
       name:"Pipeline",exact:true
     }).click();
 
@@ -492,6 +772,74 @@ async function main(){
 
     console.log("QUICK_ADD_PROSPECT_PASS");
 
+    assert.equal(
+      await page.locator(
+        "#workspaceDrawer"
+      ).evaluate(dialog=>dialog.open),
+      true
+    );
+
+    assert.equal(
+      await page.locator(
+        "#workspaceDrawer #ownerAddProspectPanel"
+      ).count(),1
+    );
+
+    await page.locator(
+      "#workspaceDrawer"
+    ).getByRole("button",{
+      name:"Close",exact:true
+    }).click();
+
+    await page.waitForFunction(()=>
+      !document.getElementById(
+        "workspaceDrawer"
+      ).open
+    );
+
+    assert.equal(
+      await page.locator(
+        "#ownerProspectSection #ownerAddProspectPanel"
+      ).count(),1
+    );
+
+    console.log("DRAWER_OPEN_CLOSE_RESTORE_PASS");
+
+    const shell=await page.evaluate(()=>{
+
+      const content=document.querySelector(
+        ".workspace-content"
+      );
+
+      return {
+        viewport:window.innerHeight,
+        shell:document.querySelector(
+          ".workspace-shell"
+        ).clientHeight,
+        contentOverflow:
+          getComputedStyle(content).overflowY,
+        pageOverflow:
+          getComputedStyle(
+            document.documentElement
+          ).overflowY
+      };
+    });
+
+    assert.ok(
+      shell.shell<=shell.viewport+2
+    );
+
+    assert.equal(
+      shell.contentOverflow,"auto"
+    );
+
+    assert.equal(
+      shell.pageOverflow,"hidden"
+    );
+
+    console.log("INDEPENDENT_WORKSPACE_SCROLL_PASS");
+
+
     await page.setViewportSize({
       width:390,height:844
     });
@@ -537,6 +885,36 @@ async function main(){
     );
 
     console.log("FEATURE_GATE_VISIBILITY_PASS");
+
+
+
+    await page.setViewportSize({
+      width:1440,height:900
+    });
+
+    workspaceMode="staging";
+    ownerEnabled=true;
+
+    await page.locator("#refresh").click();
+
+    await page.waitForFunction(()=>
+      document.getElementById("message")
+        .textContent.startsWith("Loaded ")
+    );
+
+    assert.equal(
+      await page.locator(
+        ".workspace-prospect-table tbody tr"
+      ).count(),2
+    );
+
+    assert.equal(
+      await page.locator(
+        "#legacyPipelineTable"
+      ).isVisible(),false
+    );
+
+    console.log("STAGING_DENSE_PIPELINE_PASS");
 
     assert.deepEqual(errors,[]);
 

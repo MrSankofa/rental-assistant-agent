@@ -160,7 +160,11 @@ function initializeStaffWorkspace() {
 
     root.dataset.activeWorkspace=id;
 
-    if(focus)heading.focus();
+    workspaceScrollTop();
+
+    if(focus){
+      heading.focus({preventScroll:true});
+    }
   }
 
   const pipelineSection=byId("workspacePipelineSection");
@@ -193,11 +197,11 @@ function initializeStaffWorkspace() {
 
     form.open=true;
 
-    byId("ownerProspectName").focus();
-
-    form.scrollIntoView({
-      block:"nearest"
-    });
+    if(openWorkspaceDrawer("New prospect",form)){
+      byId("ownerProspectName").focus({
+        preventScroll:true
+      });
+    }
   });
 
   const pipelineLayout=document.createElement("div");
@@ -277,6 +281,11 @@ function initializeStaffWorkspace() {
   const originalShowWorkspace=showWorkspace;
 
   function navigate(id,focus=false){
+
+    restoreWorkspaceInlineEditor();
+
+    closeWorkspaceDrawer();
+
     const tours=byId("manualTourPanel");
 
     const archive=byId("prospectArchivePanel");
@@ -309,6 +318,8 @@ function initializeStaffWorkspace() {
         detail.classList.remove(
           "workspace-inactive-control"
         );
+
+        detail.open=false;
       }
     }
 
@@ -346,10 +357,21 @@ function initializeStaffWorkspace() {
 function openStaffProspectControl(
   workspace,selectionId,engagementId
 ){
+  if(workspace==="pipeline" &&
+     openWorkspaceInlineEditor(
+       selectionId,engagementId
+     ))return;
+
   window.staffWorkspaceNavigate?.(workspace);
 
   if(workspace==="messages"){
     window.staffWorkspaceSelectMessage?.(0);
+  }
+
+  if(selectionId==="unitProspectSelect"){
+    window.workspacePropertyTabs?.select(
+      "assignments"
+    );
   }
 
   const selection=document.getElementById(
@@ -369,6 +391,21 @@ function openStaffProspectControl(
 
   if(details)details.open=true;
 
+  const drawerTitles={
+    ownerEditSelection:"Edit contact",
+    engagementEditSelection:"Edit rental inquiry"
+  };
+
+  if(drawerTitles[selectionId] && details){
+    openWorkspaceDrawer(
+      drawerTitles[selectionId],details
+    );
+  }
+
+  if(selectionId==="archiveProspectSelection"){
+    window.workspaceArchiveTabs?.select("active");
+  }
+
   selection.value=engagementId;
 
   selection.dispatchEvent(new Event(
@@ -377,7 +414,8 @@ function openStaffProspectControl(
 
   const loaders={
     ownerEditSelection:"ownerLoadContact",
-    engagementEditSelection:"engagementEditLoad"
+    engagementEditSelection:"engagementEditLoad",
+    unitProspectSelect:"unitLoad"
   };
 
   if(loaders[selectionId]){
@@ -386,12 +424,7 @@ function openStaffProspectControl(
     )?.click();
   }
 
-  selection.focus();
-
-  selection.scrollIntoView({
-    block:"nearest",
-    behavior:"instant"
-  });
+  selection.focus({preventScroll:true});
 }
 
 
@@ -431,14 +464,36 @@ function renderWorkspaceProspects(entries){
   const list=document.createElement("div");
   list.className="workspace-table-scroll";
 
+  const search=workspaceElement(
+    "input","workspace-prospect-search"
+  );
+
+  search.type="search";
+  search.placeholder="Search prospects...";
+  search.setAttribute(
+    "aria-label","Search prospects"
+  );
+
   const table=document.createElement("table");
   table.className="workspace-prospect-table";
+
+  search.addEventListener("input",()=>{
+
+    const term=search.value
+      .trim().toLowerCase();
+
+    for(const row of table.tBodies[0].rows){
+
+      row.hidden=!row.textContent
+        .toLowerCase().includes(term);
+    }
+  });
 
   const head=table.createTHead();
   const headings=head.insertRow();
 
   for(const value of [
-    "Prospect","Property","Stage"
+    "Prospect","Property","Stage","Next action"
   ]){
     const th=document.createElement("th");
     th.scope="col";
@@ -460,6 +515,8 @@ function renderWorkspaceProspects(entries){
 
     if(!available.has(id))return;
 
+    restoreWorkspaceInlineEditor();
+
     workspaceSelectedProspect=id;
 
     for(const [key,button] of selectionButtons){
@@ -480,6 +537,8 @@ function renderWorkspaceProspects(entries){
   for(const entry of prospects){
 
     const row=body.insertRow();
+
+    row.dataset.engagementId=entry.id;
 
     const contact=row.insertCell();
 
@@ -514,9 +573,24 @@ function renderWorkspaceProspects(entries){
       entry.stage.replaceAll("_"," ");
 
     stage.appendChild(stageLabel);
+
+    const action=row.insertCell();
+
+    action.textContent=
+      entry.nextAction || "Review prospect";
+
+    action.className="workspace-next-action";
+
+    row.addEventListener("click",event=>{
+      if(!event.target.closest("button,a,input")){
+        selectProspect(entry.id);
+      }
+    });
   }
 
-  list.appendChild(table);
+  window.workspaceSelectProspect=selectProspect;
+
+  list.append(search,table);
   layout.append(list,detail);
 
   container.replaceChildren(layout);
