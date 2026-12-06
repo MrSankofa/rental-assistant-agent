@@ -344,6 +344,12 @@ const server = http.createServer(async (req, res) => {
           dashboard.angularStaffEnabled &&
           dashboard.ownerProspectsEnabled;
 
+        dashboard.flexibleProgressEnabled =
+          dashboard.angularStaffEnabled &&
+          dashboard.ownerProspectsEnabled &&
+          process.env.PHASE26_FLEXIBLE_PROGRESS_ENABLED==="true";
+
+
 
         dashboard.manualToursEnabled =
           manualToursEnabled(process.env);

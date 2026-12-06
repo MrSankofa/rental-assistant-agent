@@ -48,6 +48,7 @@ export interface Dashboard {
   ownerProspectsEnabled?: boolean;
   angularStaffEnabled?: boolean;
   planningEnabled?: boolean;
+  flexibleProgressEnabled?: boolean;
 
   fullContactEditEnabled?: boolean;
   manualToursEnabled?: boolean;

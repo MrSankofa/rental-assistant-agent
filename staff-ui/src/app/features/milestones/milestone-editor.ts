@@ -1,3 +1,5 @@
+import { viewChild } from '@angular/core';
+import { ProgressEditor } from './progress-editor';
 import {
   Component,
   computed,
@@ -27,7 +29,7 @@ import {
 @Component({
   selector: 'crm-milestone-editor',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, ProgressEditor],
   template: `
     @if (error()) {
       <p class="error" role="alert">{{ error() }}</p>
@@ -38,6 +40,12 @@ import {
         <small>Current stage</small>
         <strong>{{ p.stage.replaceAll('_',' ') }}</strong>
       </div>
+
+      @if (store.dashboard()?.flexibleProgressEnabled) {
+        <crm-progress-editor
+          [engagementId]="engagementId()"/>
+      }
+
 
       @if (store.dashboard()?.manualToursEnabled &&
            [
@@ -466,7 +474,13 @@ export class MilestoneEditor {
   private pending:
     { fingerprint: string; eventId: string } | null = null;
 
+  readonly progressEditor=viewChild(ProgressEditor);
+
   hasUnsavedChanges(): boolean {
+    if(this.progressEditor()?.hasUnsavedChanges()){
+      return true;
+    }
+
     return this.confirmed() ||
       this.parallelConfirmed() ||
       this.outcomeConfirmed() ||

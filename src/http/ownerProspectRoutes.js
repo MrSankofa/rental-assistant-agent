@@ -55,6 +55,11 @@ const {
   inspectProspectHistory
 }=require("../crm/staffProspectHistory");
 
+const {
+  inspectProgress,
+  updateProgress
+}=require("../crm/ownerProspectProgress");
+
 const fail = (status,message) =>
   Object.assign(new Error(message),{status});
 
@@ -256,6 +261,10 @@ async function handleOwnerProspectRoute({
     /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/history$/
   );
 
+  const progressPath=pathname.match(
+    /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/progress$/
+  );
+
   const combinedPath=templatesPath ||
     catalogPath || personalizedPath || unitPath;
 
@@ -267,11 +276,12 @@ async function handleOwnerProspectRoute({
       !archivePath && !archiveList &&
       !editEngagementPath && !deleteTestPath &&
       !combinedPath &&
-      !planningPath && !historyPath) {
+      !planningPath && !historyPath &&
+      !progressPath) {
     return false;
   }
 
-  if((planningPath || historyPath) &&
+  if((planningPath || historyPath || progressPath) &&
      env.PHASE26_ANGULAR_STAFF_ENABLED!=="true"){
     reply(res,404,{error:"Not found"});
     return true;
@@ -369,6 +379,12 @@ async function handleOwnerProspectRoute({
   const historyReading=
     historyPath && req.method==="GET";
 
+  const progressReading=
+    progressPath && req.method==="GET";
+
+  const progressWriting=
+    progressPath && req.method==="POST";
+
   const creating = collection && req.method === "POST";
   const editing = contactPath && req.method === "POST";
   const reading = (contactPath || engagementPath) &&
@@ -382,7 +398,8 @@ async function handleOwnerProspectRoute({
       !deleteReading && !deleteWriting &&
       !combinedReading && !combinedWriting &&
       !planningReading && !planningWriting &&
-      !historyReading) {
+      !historyReading &&
+      !progressReading && !progressWriting) {
     reply(res,405,{error:"Method not allowed"});
     return true;
   }
@@ -390,7 +407,8 @@ async function handleOwnerProspectRoute({
   if (creating || editing ||
       tourWriting || archiveWriting ||
       engagementWriting || deleteWriting ||
-      combinedWriting || planningWriting) {
+      combinedWriting || planningWriting ||
+      progressWriting) {
     if (!env.PUBLIC_ORIGIN ||
         req.headers.origin !== env.PUBLIC_ORIGIN ||
         req.headers["sec-fetch-site"] === "cross-site") {
@@ -434,6 +452,25 @@ async function handleOwnerProspectRoute({
   }
 
   try {
+    if(progressReading || progressWriting){
+
+      if(env.PHASE26_FLEXIBLE_PROGRESS_ENABLED!=="true"){
+        reply(res,404,{error:"Not found"});
+        return true;
+      }
+
+      const id=progressPath[1];
+
+      const result=progressReading
+        ?await inspectProgress(crm,id,{actor})
+        :await updateProgress(
+          crm,id,await readBody(req),{actor}
+        );
+
+      reply(res,200,result);
+      return true;
+    }
+
     if(planningReading || planningWriting ||
        historyReading){
 
