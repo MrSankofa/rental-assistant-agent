@@ -240,3 +240,22 @@ test("refuses incomplete exception inventory",async()=>{
     f.crm,{limit:1}
   )).rejects.toHaveProperty("status",409);
 });
+
+test("observation at resolution timestamp cannot reopen exception",async()=>{
+  const f=fixture();
+
+  const r=await f.observe();
+
+  await f.resolve(r.id);
+
+  expect(await f.observe({
+    runId:"fictional_same_time_run",
+    now:later
+  })).toMatchObject({
+    changed:false,
+    stale:true
+  });
+
+  expect(await listOpenExceptions(f.crm))
+    .toEqual([]);
+});

@@ -121,6 +121,15 @@ async function observeException(
       };
     }
 
+    if(current?.status==="resolved" &&
+       Date.parse(current.updatedAt)>=now.getTime()){
+      return {
+        id,
+        changed:false,
+        stale:true
+      };
+    }
+
     const reopening=current?.status==="resolved";
 
     const updated={

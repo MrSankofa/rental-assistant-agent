@@ -9,6 +9,15 @@ const {
 }=require("./calendlyExceptions");
 
 const LABELS=Object.freeze({
+  "missed-matched-appointment":"Calendly tour missing from CRM",
+  "missed-unmatched-appointment":"Unmatched appointment found in Calendly",
+  "missed-provider-cancellation":"Calendly cancellation missing from CRM",
+  "provider-cancellation-conflict":"Provider cancellation status disagrees",
+  "missed-appointment-stage-conflict":"Missing appointment requires pipeline review",
+  "provider-booking-identity-conflict":"Provider booking identity conflict",
+  "undocumented-appointment-purpose":"Appointment purpose requires confirmation",
+  "provider-status-conflict":"Appointment status requires review",
+  "provider-contact-unavailable":"Appointment contact unavailable",
   "upcoming-appointment":"Upcoming tour",
   "appointment-in-progress":"Tour in progress",
   "elapsed-awaiting-outcome":"Tour outcome required",

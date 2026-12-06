@@ -16,6 +16,18 @@ const {
   runCalendlyReconciliation
 }=require("../src/crm/calendlyReconciliationRunner");
 
+const {
+  makeCalendlyProviderInventory
+}=require("../src/crm/calendlyProviderInventory");
+
+const {
+  assessMissedAppointments
+}=require("../src/crm/calendlyMissedAppointments");
+
+const {
+  observeException
+}=require("../src/crm/calendlyExceptions");
+
 const DEPLOYMENTS=Object.freeze({
   "rental-calendly-reconciliation-staging":{
     scope:"rental-staging",
@@ -75,8 +87,24 @@ function validate(env){
     }
   }
 
+  const discoveryEnabled=
+    env.PHASE27_CALENDLY_DISCOVERY_ENABLED==="true";
+
+  if(discoveryEnabled &&
+     (
+       typeof env.CALENDLY_API_TOKEN!=="string" ||
+       env.CALENDLY_API_TOKEN.length<16 ||
+       (
+         live &&
+         env.PHASE27_CALENDLY_DISCOVERY_LIVE_ENABLED!=="true"
+       )
+     )){
+    throw Error("Provider discovery not authorized");
+  }
+
   return {
     ...target,
+    discoveryEnabled,
     mode,
     applyRecovery:mode==="recover",
     persistExceptions:mode!=="report"
@@ -98,6 +126,8 @@ async function run({
   now=new Date(),
   makeCrm=scope=>new CRM(makeStore(env),scope),
   makeApi=makeCalendlyApi,
+  makeInventory=makeCalendlyProviderInventory,
+  assessDiscovery=assessMissedAppointments,
   reconcile=runCalendlyReconciliation,
   log=console.log
 }={}){
@@ -118,6 +148,43 @@ async function run({
       api?.fetchProviderResources
   });
 
+  let discovery=null;
+
+  if(config.discoveryEnabled){
+    const provider=makeInventory({
+      token:env.CALENDLY_API_TOKEN
+    });
+
+    const inventory=await provider.discover({now});
+
+    discovery=await assessDiscovery(
+      crm,inventory
+    );
+
+    if(config.persistExceptions){
+      for(const issue of discovery.issues){
+        const observed=await observeException(
+          crm,issue,{
+            runId:result.runId,
+            now
+          }
+        );
+
+        if(observed.changed){
+          result.exceptionsObserved++;
+        }
+
+        if(observed.created){
+          result.exceptionsCreated++;
+        }
+
+        if(observed.reopened){
+          result.exceptionsReopened++;
+        }
+      }
+    }
+  }
+
   // Only aggregate operational information enters logs.
   // Never log contact details, provider payloads or tokens.
   const summary={
@@ -134,6 +201,14 @@ async function run({
     exceptionsCreated:result.exceptionsCreated,
     exceptionsReopened:result.exceptionsReopened,
     counts:result.counts,
+    discovery:discovery?{
+      inspected:discovery.inspected,
+      excluded:discovery.excluded,
+      issueCount:discovery.issues.length,
+      from:discovery.from,
+      through:discovery.through,
+      automaticImport:false
+    }:null,
     deliveryEnabled:false
   };
 

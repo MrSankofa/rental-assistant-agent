@@ -49,6 +49,23 @@ function assessCalendlyReconciliation({
     throw Error("Invalid reconciliation inventory");
   }
 
+  for(const collection of [
+    bookings,engagements,contacts
+  ]){
+    const seen=new Set();
+
+    for(const record of collection){
+      if(!record ||
+         typeof record.id!=="string" ||
+         !/^[A-Za-z0-9_-]{8,120}$/.test(record.id) ||
+         seen.has(record.id)){
+        throw Error("Invalid or duplicate inventory record");
+      }
+
+      seen.add(record.id);
+    }
+  }
+
   const byEngagement=new Map(
     engagements.map(e=>[e.id,e])
   );

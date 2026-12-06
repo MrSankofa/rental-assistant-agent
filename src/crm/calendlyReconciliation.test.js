@@ -291,3 +291,20 @@ test("invalid appointment duration requires review",()=>{
   expect(f.run().records[0].classification)
     .toBe("invalid-appointment-time");
 });
+
+test("rejects duplicate inventory identities",()=>{
+  expect(()=>assessCalendlyReconciliation({
+    scope:"rental-staging",
+    bookings:[
+      {id:"fictional_duplicate",provider:"manual"},
+      {id:"fictional_duplicate",provider:"manual"}
+    ]
+  })).toThrow("Invalid or duplicate inventory record");
+});
+
+test("rejects malformed inventory records",()=>{
+  expect(()=>assessCalendlyReconciliation({
+    scope:"rental-staging",
+    contacts:[{email:"fictional@example.test"}]
+  })).toThrow("Invalid or duplicate inventory record");
+});

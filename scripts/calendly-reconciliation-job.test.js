@@ -200,3 +200,35 @@ test("provider failure signals job retry",async()=>{
     "Reconciliation requires retry"
   );
 });
+
+test("provider discovery requires API credentials",()=>{
+  expect(()=>validate({
+    ...fixture(),
+    PHASE27_CALENDLY_DISCOVERY_ENABLED:"true"
+  })).toThrow(
+    "Provider discovery not authorized"
+  );
+});
+
+test("live provider discovery requires separate authorization",()=>{
+  expect(()=>validate({
+    ...live(),
+    PHASE27_CALENDLY_RECONCILIATION_LIVE_ENABLED:"true",
+    PHASE27_CALENDLY_DISCOVERY_ENABLED:"true",
+    CALENDLY_API_TOKEN:"fictional-test-token"
+  })).toThrow(
+    "Provider discovery not authorized"
+  );
+});
+
+test("discovery can run without authorizing CRM writes",()=>{
+  expect(validate({
+    ...fixture(),
+    PHASE27_CALENDLY_DISCOVERY_ENABLED:"true",
+    CALENDLY_API_TOKEN:"fictional-test-token"
+  })).toMatchObject({
+    discoveryEnabled:true,
+    applyRecovery:false,
+    persistExceptions:false
+  });
+});
