@@ -58,6 +58,44 @@ const GUIDANCE=Object.freeze({
     "Contact the rental team for assistance."
 });
 
+// Customer-facing descriptions must not replace
+// canonical CRM lifecycle stages in business logic.
+const STAGE_DESCRIPTIONS=Object.freeze({
+  INQUIRY_NEW:"Rental inquiry started",
+  CONTACT_CAPTURED:"Rental inquiry received",
+  TOUR_OFFERED:"Tour scheduling options available",
+  TOUR_SCHEDULED:"Tour recorded as scheduled",
+  TOUR_COMPLETED:"Tour recorded as completed",
+  TOUR_CANCELLED:"Tour cancelled",
+  TOUR_NO_SHOW:"Tour needs follow-up",
+  NO_SHOW:"Tour needs follow-up",
+  APPLICATION_INVITED:"Application invitation recorded",
+  APPLICATION_RECEIVED:"Application received",
+  MORE_INFO_REQUESTED:"Additional information requested",
+  APPLICATION_UNDER_REVIEW:"Application under review",
+  UNDER_LANDLORD_REVIEW:"Application under review",
+  APPROVED:"Application approved",
+  DENIED:"Rental application declined",
+  WITHDRAWN:"Rental inquiry withdrawn",
+  RENTREDI_ONBOARDING:"Rental onboarding",
+  LEASE_PREPARATION:"Lease preparation",
+  LEASE_SENT:"Lease sent for review",
+  LEASE_SIGNING_SCHEDULED:"Lease signing arrangements recorded",
+  LEASE_SIGNED:"Lease signed",
+  DISCLOSURES_READY_AND_DELIVERED:"Rental disclosures delivered",
+  MOVE_IN_FUNDS_VERIFIED:"Move-in funds verified",
+  KEYS_RELEASED:"Property access released",
+  MOVE_IN_CHECKLIST_PENDING:"Move-in checklist pending",
+  MOVE_IN_COMPLETED:"Move-in completed",
+  REVIEW_REQUIRED:"Rental team confirmation required"
+});
+
+function describeProspectStage(stage){
+  return Object.hasOwn(STAGE_DESCRIPTIONS,stage)
+    ?STAGE_DESCRIPTIONS[stage]
+    :STAGE_DESCRIPTIONS.REVIEW_REQUIRED;
+}
+
 function safeProspectContext(context){
   if(!context ||
      !["virginia","ziegler"].includes(
@@ -84,5 +122,6 @@ function safeProspectContext(context){
 }
 
 module.exports={
-  safeProspectContext
+  safeProspectContext,
+  describeProspectStage
 };

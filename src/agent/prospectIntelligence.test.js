@@ -66,7 +66,7 @@ test("intelligence remains disabled by default",()=>{
   expect(result).not.toContain("PREFERENCE MEMORY:");
 });
 
-test("agent receives memory and canonical stage when enabled",()=>{
+test("agent receives memory and customer-friendly stage when enabled",()=>{
   const result=buildInstructions({
     verifiedProspect:context,
     intelligenceEnabled:true,
@@ -76,6 +76,10 @@ test("agent receives memory and canonical stage when enabled",()=>{
   });
 
   expect(result).toContain(
+    "Current rental status: Application under review"
+  );
+
+  expect(result).not.toContain(
     "Current CRM stage: UNDER_LANDLORD_REVIEW"
   );
 
@@ -136,4 +140,50 @@ test("invalid appointment context is not presented as confirmed",()=>{
   expect(result).not.toContain(
     '"status":"upcoming"'
   );
+});
+
+test("contact captured is described without internal CRM code",()=>{
+
+  const result=buildInstructions({
+    verifiedProspect:{
+      propertyId:"ziegler",
+      stage:"CONTACT_CAPTURED",
+      nextAction:"Continue discussing your rental inquiry."
+    },
+    intelligenceEnabled:true
+  });
+
+  expect(result).toContain(
+    "Current rental status: Rental inquiry received"
+  );
+
+  expect(result).not.toContain(
+    "CONTACT_CAPTURED"
+  );
+
+  expect(result).toContain(
+    "Never disclose internal CRM stage identifiers"
+  );
+
+});
+
+test("unknown stage receives conservative customer guidance",()=>{
+
+  const result=buildInstructions({
+    verifiedProspect:{
+      propertyId:"ziegler",
+      stage:"UNKNOWN_PRIVATE_STAGE",
+      nextAction:"Contact the rental team."
+    },
+    intelligenceEnabled:true
+  });
+
+  expect(result).toContain(
+    "Current rental status: Rental team confirmation required"
+  );
+
+  expect(result).not.toContain(
+    "UNKNOWN_PRIVATE_STAGE"
+  );
+
 });

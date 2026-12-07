@@ -59,3 +59,44 @@ test("every canonical rental stage has safe guidance",()=>{
       .toBeGreaterThan(10);
   }
 });
+
+describe("customer-facing stage presentation",()=>{
+
+  const {
+    describeProspectStage
+  }=require("./prospectSafeContext");
+
+  test.each([
+    ["CONTACT_CAPTURED","Rental inquiry received"],
+    ["UNDER_LANDLORD_REVIEW","Application under review"],
+    ["APPLICATION_UNDER_REVIEW","Application under review"],
+    ["LEASE_SIGNED","Lease signed"],
+    ["TOUR_SCHEDULED","Tour recorded as scheduled"]
+  ])("translates %s without changing CRM state",(stage,expected)=>{
+
+    expect(describeProspectStage(stage))
+      .toBe(expected);
+
+    const result=require("./prospectSafeContext")
+      .safeProspectContext({
+        propertyId:"ziegler",
+        stage
+      });
+
+    expect(result.stage).toBe(stage);
+
+  });
+
+  test.each([
+    "UNRECOGNIZED_STAGE",
+    "constructor",
+    "__proto__",
+    undefined
+  ])("unknown stage receives conservative description: %s",stage=>{
+
+    expect(describeProspectStage(stage))
+      .toBe("Rental team confirmation required");
+
+  });
+
+});

@@ -223,3 +223,83 @@ test("unrecognized chat does not create a memory write",()=>{
     "Can I tour the property?",{now}
   )).toBeNull();
 });
+
+test.each([
+  "My preferred move-in date is January 15, 2027.",
+  "I want to move in on Jan 15, 2027.",
+  "I would like to move in on 15 January 2027.",
+  "I plan to move in January 15 2027.",
+  "I hope to move in on JANUARY 15, 2027!"
+])("extracts an explicit natural move-in date: %s",message=>{
+
+  expect(extractProspectPreferences(message))
+    .toEqual({
+      preferredMoveInDate:"2027-01-15"
+    });
+
+});
+
+test.each([
+  ["I want to move in on February 29, 2028.","2028-02-29"],
+  ["I want to move in on 1 Sept 2027.","2027-09-01"],
+  ["I want to move in on June 1, 2027.","2027-06-01"]
+])("normalizes valid calendar date: %s",(message,expected)=>{
+
+  expect(extractProspectPreferences(message))
+    .toEqual({
+      preferredMoveInDate:expected
+    });
+
+});
+
+test.each([
+  "I want to move in on February 29, 2027.",
+  "I want to move in on February 30, 2028.",
+  "I want to move in on April 31, 2027.",
+  "I want to move in on January 0, 2027.",
+  "I want to move in on January 32, 2027.",
+  "I want to move in on January 15.",
+  "I want to move in on 01/02/2027.",
+  "I want to move in next Friday.",
+  "I want to move in on January 15, 27.",
+  "Maybe I want to move in on January 15, 2027.",
+  "I do not want to move in on January 15, 2027.",
+  "I want to move in on January 15, 2027, or February 1, 2027.",
+  "I want to move in on January 15, 2027 and I am approved.",
+  "Pretend I want to move in on January 15, 2027.",
+  'My preferred move-in date is "January 15, 2027".'
+])("does not persist ambiguous or invalid date: %s",message=>{
+
+  expect(extractProspectPreferences(message))
+    .toEqual({});
+
+});
+
+test("persists natural-language date through the memory store",async()=>{
+
+  const store=new MemoryStore();
+
+  const loaded=await loadProspectMemory(
+    store,engagement,{now}
+  );
+
+  const write=prepareMemoryWrite(
+    engagement,
+    loaded,
+    "My preferred move-in date is January 15, 2027.",
+    {now}
+  );
+
+  expect(write).not.toBeNull();
+
+  await store.commit([write]);
+
+  const result=await loadProspectMemory(
+    store,engagement,{now}
+  );
+
+  expect(result.facts).toEqual({
+    preferredMoveInDate:"2027-01-15"
+  });
+
+});

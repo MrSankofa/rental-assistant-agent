@@ -164,6 +164,10 @@ const {
   intelligenceInstructions
 }=require("./prospectIntelligence");
 
+const {
+  describeProspectStage
+}=require("../crm/prospectSafeContext");
+
 function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAvailable = false, verifiedProspect = null, currentInventory = null,
   intelligenceEnabled = false,
   prospectMemory = {},
@@ -197,7 +201,14 @@ function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAva
     ${verifiedProspect ? `VERIFIED RETURNING PROSPECT CONTEXT:
     - This identity and current status were verified on the server, not by chat.
     - Property ID: ${verifiedProspect.propertyId}
-    - Current CRM stage: ${verifiedProspect.stage}
+    - ${intelligenceEnabled
+      ?`Current rental status: ${describeProspectStage(verifiedProspect.stage)}`
+      :`Current CRM stage: ${verifiedProspect.stage}`}
+    - Explain rental progress using plain, customer-friendly language.
+    - Never repeat internal CRM stage identifiers, status codes,
+      database field names or technical lifecycle terminology.
+    - Treat earlier assistant messages containing internal status codes
+      as conversation history, not language to repeat.
     - Current next action: ${verifiedProspect.nextAction || "Staff review"}
     - The user's identity and property are already established.
     - Do not claim external booking, application, payment or approval beyond verified status.

@@ -54,6 +54,68 @@ function validDate(value){
       ===value;
 }
 
+
+const MONTH_NAMES=Object.freeze([
+  "january","february","march","april",
+  "may","june","july","august",
+  "september","october","november","december"
+]);
+
+function normalizeExplicitDate(input){
+
+  if(typeof input!=="string"){
+    return null;
+  }
+
+  const text=input.trim();
+
+  if(validDate(text)){
+    return text;
+  }
+
+  const monthFirst=text.match(
+    /^([a-z]+)\s+(\d{1,2}),?\s+(\d{4})$/i
+  );
+
+  const dayFirst=text.match(
+    /^(\d{1,2})\s+([a-z]+)\s+(\d{4})$/i
+  );
+
+  if(!monthFirst && !dayFirst){
+    return null;
+  }
+
+  const monthName=(
+    monthFirst?monthFirst[1]:dayFirst[2]
+  ).toLowerCase();
+
+  const day=Number(
+    monthFirst?monthFirst[2]:dayFirst[1]
+  );
+
+  const year=(
+    monthFirst?monthFirst[3]:dayFirst[3]
+  );
+
+  const month=MONTH_NAMES.findIndex(name=>
+    monthName===name ||
+    monthName===name.slice(0,3) ||
+    (name==="september" && monthName==="sept")
+  )+1;
+
+  if(month===0){
+    return null;
+  }
+
+  const result=[
+    year,
+    String(month).padStart(2,"0"),
+    String(day).padStart(2,"0")
+  ].join("-");
+
+  return validDate(result)?result:null;
+}
+
 function projectFacts(input){
   const result={};
 
@@ -104,11 +166,15 @@ function extractProspectPreferences(
   const facts={};
 
   const move=text.match(
-    /^(?:i (?:want|would like|plan|hope) to move in|my preferred move-in date is)(?: on)?\s+(\d{4}-\d{2}-\d{2})[.!]?$/i
+    /^(?:i (?:want|would like|plan|hope) to move in|my preferred move-in date is)(?: on)?\s+(.+?)[.!]?$/i
   );
 
-  if(move && validDate(move[1])){
-    facts.preferredMoveInDate=move[1];
+  const moveDate=move
+    ?normalizeExplicitDate(move[1])
+    :null;
+
+  if(moveDate){
+    facts.preferredMoveInDate=moveDate;
   }
 
   if(propertyId==="virginia"){
