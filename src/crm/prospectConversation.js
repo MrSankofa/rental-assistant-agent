@@ -22,8 +22,10 @@ async function loadConversation(store, engagementId, { now = Date.now() } = {}) 
   const row = await store.get("prospectconversations", id);
   if (!row) return {turns:[], version:null};
   if (row.value.engagementId !== engagementId) throw fail(403,"Conversation mismatch");
-  if (Date.parse(row.value.expiresAt) <= now)
-    return {turns:[], version:row.version};
+  const expires=Date.parse(row.value.expiresAt);
+
+  if(!Number.isFinite(expires) || expires<=now)
+    return {turns:[],version:row.version};
   if (!Array.isArray(row.value.turns) ||
       !row.value.turns.every(validTurn)) throw fail(503,"Conversation unavailable");
   return {turns:row.value.turns.slice(-MAX_TURNS),version:row.version};

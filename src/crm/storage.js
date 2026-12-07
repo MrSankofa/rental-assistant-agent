@@ -1,6 +1,11 @@
 "use strict";
 const copy = value => JSON.parse(JSON.stringify(value));
 
+const {
+  retentionFields,
+  retentionUpdateMask
+}=require("./prospectRetention");
+
 class StoreConflict extends Error {
   constructor(message = "Concurrent modification") {
     super(message);
@@ -193,8 +198,15 @@ class FirestoreStore {
     if (!doc || !doc.fields || !doc.fields.payload) throw new Error("Invalid CRM document");
     return { value: JSON.parse(doc.fields.payload.stringValue), version: doc.updateTime };
   }
-  encode(value) {
-    return { fields: { payload: { stringValue: JSON.stringify(value) } } };
+  encode(value, collection) {
+    return {
+      fields:{
+        payload:{
+          stringValue:JSON.stringify(value)
+        },
+        ...retentionFields(collection,value)
+      }
+    };
   }
   async get(collection, id) {
     const doc = await this.request("GET", this.path(collection, id));
@@ -202,7 +214,7 @@ class FirestoreStore {
   }
   async create(collection, id, value) {
     try {
-      await this.request("POST", this.path(collection) + "?documentId=" + encodeURIComponent(id), this.encode(value));
+      await this.request("POST", this.path(collection) + "?documentId=" + encodeURIComponent(id), this.encode(value,collection));
       return true;
     } catch (error) {
       if (error instanceof StoreConflict) return false;
@@ -211,9 +223,19 @@ class FirestoreStore {
   }
   async replace(collection, id, value, expectedVersion) {
     if (!expectedVersion) throw new StoreConflict();
-    const url = this.path(collection, id) + "?updateMask.fieldPaths=payload&currentDocument.updateTime=" +
+    const mask=retentionUpdateMask(collection)
+      .map(field=>
+        "updateMask.fieldPaths="+encodeURIComponent(field)
+      )
+      .join("&");
+
+    const url = this.path(collection,id)+"?"+mask+
+      "&currentDocument.updateTime="+
       encodeURIComponent(expectedVersion);
-    const result = await this.request("PATCH", url, this.encode(value));
+
+    const result=await this.request(
+      "PATCH",url,this.encode(value,collection)
+    );
     if (result.missing) throw new StoreConflict();
   }
 
@@ -238,10 +260,18 @@ class FirestoreStore {
       return {
         update: {
           name,
-          ...this.encode(write.value)
+          ...this.encode(
+            write.value,write.collection
+          )
         },
         ...(write.operation === "replace"
-          ? {updateMask: {fieldPaths: ["payload"]}}
+          ? {
+              updateMask:{
+                fieldPaths:retentionUpdateMask(
+                  write.collection
+                )
+              }
+            }
           : {}),
         currentDocument
       };

@@ -14,6 +14,10 @@ const {
   reserveAuthRequest
 }=require("./prospectAuthLimiter");
 
+const {
+  retentionTimestamp
+}=require("./prospectRetention");
+
 const COLLECTION="prospect-auth-requests";
 
 const REQUEST_TTL_MS=10*60*1000;
@@ -139,6 +143,15 @@ function validateRecord(row,crm,id){
        Date.parse(value.deleteAfter)
      )){
     throw fail(409,"Authentication request unavailable");
+  }
+
+  try{
+    retentionTimestamp(COLLECTION,value);
+  }catch(_){
+    throw fail(
+      409,
+      "Authentication request unavailable"
+    );
   }
 
   return value;
