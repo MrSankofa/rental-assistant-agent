@@ -22,6 +22,15 @@ import {
   appointmentLabel
 } from '../../core/calendly-policy';
 
+import {
+  AppointmentTab,
+  appointmentStatusLabel,
+  appointmentSourceLabel,
+  filterAppointments,
+  formatDetroitTime,
+  reviewLabel
+} from '../../core/appointment-policy';
+
 import { WorkspaceActions } from '../../core/workspace-actions';
 import { CrmStore } from '../../core/crm-store';
 
@@ -94,6 +103,49 @@ export class Pipeline {
   readonly reconciliation = computed(
     () => this.store.dashboard()?.calendlyReconciliation
   );
+
+  readonly appointmentWorkspace = computed(
+    () => this.store.dashboard()?.appointmentWorkspace
+  );
+
+  readonly appointmentTab =
+    signal<AppointmentTab>('upcoming');
+
+  readonly appointmentTabs: {
+    value: AppointmentTab;
+    label: string;
+  }[] = [
+    {value:'upcoming',label:'Upcoming'},
+    {value:'review',label:'Needs review'},
+    {value:'past',label:'Past'}
+  ];
+
+  readonly appointmentLimit = signal(5);
+
+  readonly filteredAppointments = computed(() =>
+    filterAppointments(
+      this.appointmentWorkspace()?.appointments ?? [],
+      this.appointmentTab(),
+      this.property()
+    )
+  );
+
+  readonly appointmentStatusLabel =
+    appointmentStatusLabel;
+
+  readonly appointmentSourceLabel =
+    appointmentSourceLabel;
+
+  readonly formatDetroitTime =
+    formatDetroitTime;
+
+  readonly reviewLabel = reviewLabel;
+
+  setAppointmentTab(tab: AppointmentTab): void {
+    this.appointmentTab.set(tab);
+    this.appointmentLimit.set(5);
+  }
+
 
   readonly operationalIssues = computed(() => {
     const report=this.reconciliation();

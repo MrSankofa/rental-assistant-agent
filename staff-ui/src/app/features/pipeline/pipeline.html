@@ -74,12 +74,167 @@
       }
     </section>
 
-    @if (reconciliation(); as report) {
+    @if (appointmentWorkspace(); as workspace) {
       <section class="calendly-reconciliation"
-               aria-label="Calendly reconciliation">
+               aria-label="Rental appointments">
 
         <div class="reconciliation-heading">
-          <strong>Calendly appointments</strong>
+          <strong>Rental appointments</strong>
+          @if (workspace.observedAt) {
+            <small>
+              Calendly last checked:
+              {{ formatDetroitTime(workspace.observedAt) }}
+            </small>
+          }
+        </div>
+
+        @if (workspace.coverage === 'unavailable') {
+          <p role="status" class="reconciliation-warning">
+            Calendly appointment inventory is unavailable.
+            Staff-recorded tours and existing CRM records
+            may still be shown below.
+          </p>
+        }
+
+        @if (workspace.coverage === 'stale') {
+          <p role="status" class="reconciliation-warning">
+            Calendly information is not current.
+            Verify appointments before taking action.
+          </p>
+        }
+
+        @if (workspace.counts; as counts) {
+          <div class="reconciliation-counts">
+            <div>
+              <strong>{{ counts.upcoming ?? 'Unknown' }}</strong>
+              <small>Upcoming</small>
+            </div>
+            <div>
+              <strong>{{ counts.inProgress ?? 'Unknown' }}</strong>
+              <small>In progress</small>
+            </div>
+            <div>
+              <strong>{{ counts.outcomesRequired }}</strong>
+              <small>Recorded tours needing outcomes</small>
+            </div>
+            <div>
+              <strong>{{ counts.needsReview }}</strong>
+              <small>Appointments to review</small>
+            </div>
+          </div>
+
+          @if (workspace.coverage !== 'complete') {
+            <small>
+              Staff-recorded upcoming tours:
+              {{ counts.manualUpcoming }}
+            </small>
+          }
+        }
+
+        <div class="view-toolbar"
+             style="margin-top:12px;">
+          <div class="segmented"
+               aria-label="Filter appointments">
+            @for (tab of appointmentTabs; track tab.value) {
+              <button type="button"
+                      [class.active]="appointmentTab() === tab.value"
+                      [attr.aria-pressed]="appointmentTab() === tab.value"
+                      (click)="setAppointmentTab(tab.value)">
+                {{ tab.label }}
+              </button>
+            }
+          </div>
+        </div>
+
+        <div class="reconciliation-issues">
+          @for (appointment of
+            filteredAppointments().slice(0,appointmentLimit());
+            track appointment.bookingId) {
+
+            <div class="reconciliation-issue">
+              <div>
+                <strong>{{ appointment.displayName }}</strong>
+
+                <small>
+                  {{ propertyLabel(appointment.propertyId) }}
+                  · {{ appointmentStatusLabel(appointment) }}
+                </small>
+
+                <small>
+                  {{ formatDetroitTime(appointment.startsAt) }}
+                  to {{ formatDetroitTime(appointment.endsAt) }}
+                </small>
+
+                <small>
+                  {{ appointmentSourceLabel(appointment) }}
+                  · {{ appointment.purpose === 'property-tour'
+                    ? 'Rental tour'
+                    : 'Purpose unconfirmed' }}
+                </small>
+
+                @if (appointment.association === 'linked') {
+                  <small>
+                    CRM prospect:
+                    {{ appointment.prospectName || 'Rental prospect' }}
+                  </small>
+                } @else {
+                  <small>No confirmed CRM association</small>
+                }
+
+                @for (reason of appointment.reviewReasons;
+                      track reason) {
+                  <small>{{ reviewLabel(reason) }}</small>
+                }
+              </div>
+
+              @if (canOpenIssue(appointment.engagementId)) {
+                <div>
+                  <button type="button"
+                          (click)="openIssue(appointment.engagementId)">
+                    View prospect
+                  </button>
+                </div>
+              } @else if (appointment.reviewReasons.length) {
+                <small>Review in Calendly or CRM</small>
+              }
+            </div>
+
+          } @empty {
+            @if (workspace.coverage !== 'complete') {
+              <p>No matching appointment records available.
+                 Calendly coverage is incomplete.</p>
+            } @else {
+              <p>No matching appointments.</p>
+            }
+          }
+        </div>
+
+        @if (filteredAppointments().length > appointmentLimit()) {
+          <button type="button"
+                  (click)="appointmentLimit.set(appointmentLimit()+5)">
+            Show more appointments
+          </button>
+        }
+
+        <small>
+          Appointment totals cover all properties.
+          The list follows the selected property filter.
+          Reviewing a record does not change its
+          appointment in Calendly.
+        </small>
+      </section>
+    }
+
+    @if (reconciliation(); as report) {
+      <details class="calendly-reconciliation"
+               [open]="!appointmentWorkspace()"
+               aria-label="Calendly synchronization diagnostics">
+        <summary>
+          <strong>Synchronization diagnostics</strong>
+        </summary>
+
+        <div class="reconciliation-heading">
+          <strong>CRM reconciliation records</strong>
           @if (report.assessedAt) {
             <small>
               Checked {{ report.assessedAt | date:'MMM d, h:mm a' }}
@@ -174,7 +329,7 @@
             <small>No Calendly exceptions currently detected.</small>
           }
         }
-      </section>
+      </details>
     }
 
     <div class="view-toolbar">

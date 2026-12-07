@@ -28,6 +28,11 @@ const {
   observeException
 }=require("../src/crm/calendlyExceptions");
 
+const {
+  publishAppointmentSnapshot
+}=require("../src/crm/calendlyAppointmentSnapshot");
+
+
 const DEPLOYMENTS=Object.freeze({
   "rental-calendly-reconciliation-staging":{
     scope:"rental-staging",
@@ -102,8 +107,26 @@ function validate(env){
     throw Error("Provider discovery not authorized");
   }
 
+  const snapshotEnabled=
+    env.PHASE28_CALENDLY_SNAPSHOT_ENABLED==="true";
+
+  if(snapshotEnabled &&
+     (
+       !discoveryEnabled ||
+       mode!=="observe" ||
+       env.PHASE27_CALENDLY_RECOVERY_ENABLED==="true" ||
+       env.PHASE27_CALENDLY_RECOVERY_LIVE_ENABLED==="true" ||
+       (
+         live &&
+         env.PHASE28_CALENDLY_SNAPSHOT_LIVE_ENABLED!=="true"
+       )
+     )){
+    throw Error("Appointment snapshot not authorized");
+  }
+
   return {
     ...target,
+    snapshotEnabled,
     discoveryEnabled,
     mode,
     applyRecovery:mode==="recover",
@@ -149,6 +172,7 @@ async function run({
   });
 
   let discovery=null;
+  let snapshot=null;
 
   if(config.discoveryEnabled){
     const provider=makeInventory({
@@ -160,6 +184,16 @@ async function run({
     discovery=await assessDiscovery(
       crm,inventory
     );
+
+    if(config.snapshotEnabled){
+      snapshot=await publishAppointmentSnapshot(
+        crm,inventory,{
+          now,
+          runId:result.runId
+        }
+      );
+    }
+
 
     if(config.persistExceptions){
       for(const issue of discovery.issues){
@@ -209,6 +243,9 @@ async function run({
       through:discovery.through,
       automaticImport:false
     }:null,
+    ...(config.snapshotEnabled?{
+      snapshot
+    }:{}),
     deliveryEnabled:false
   };
 

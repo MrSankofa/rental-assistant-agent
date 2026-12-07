@@ -81,6 +81,48 @@ export interface CalendlyReconciliation {
   historicalExceptions: CalendlyOperationalItem[];
 }
 
+export interface RentalAppointment {
+  bookingId: string;
+  propertyId: string;
+  displayName: string;
+  startsAt: string;
+  endsAt: string;
+  status:
+    | 'upcoming'
+    | 'in-progress'
+    | 'elapsed'
+    | 'cancelled'
+    | 'confirmation-required';
+  purpose:
+    | 'property-tour'
+    | 'confirmation-required';
+  source:
+    | 'calendly-provider'
+    | 'manual'
+    | 'crm-record';
+  engagementId: string | null;
+  prospectName: string | null;
+  association: 'linked' | 'unmatched';
+  reviewReasons: string[];
+  providerFresh: boolean | null;
+}
+
+export interface AppointmentWorkspace {
+  coverage: 'complete' | 'stale' | 'unavailable';
+  observedAt: string | null;
+  from?: string | null;
+  through?: string | null;
+  counts: {
+    upcoming: number | null;
+    inProgress: number | null;
+    manualUpcoming: number;
+    outcomesRequired: number;
+    needsReview: number;
+  } | null;
+  appointments: RentalAppointment[];
+  deliveryEnabled: false;
+}
+
 export interface Dashboard {
   workspace: string;
   pipeline: Prospect[];
@@ -91,6 +133,7 @@ export interface Dashboard {
   planningEnabled?: boolean;
   flexibleProgressEnabled?: boolean;
   calendlyReconciliation?: CalendlyReconciliation | null;
+  appointmentWorkspace?: AppointmentWorkspace | null;
 
   fullContactEditEnabled?: boolean;
   manualToursEnabled?: boolean;

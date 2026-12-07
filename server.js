@@ -67,6 +67,11 @@ const {
   buildCalendlyDashboard
 }=require("./src/crm/calendlyDashboard");
 
+const {
+  buildAppointmentWorkspace
+}=require("./src/crm/appointmentWorkspace");
+
+
 const { stagingIntakeEnabled, requireStagingOrigin, validateFictionalIntake } = require("./src/crm/stagingIntake");
 const { stagingNextSteps } = require("./src/crm/prospectJourney");
 const { getPropertyInformation } = require("./dist/agent/tools");
@@ -379,6 +384,11 @@ const server = http.createServer(async (req, res) => {
 
         dashboard.calendlyReconciliation =
           await buildCalendlyDashboard(crm,{
+            env:process.env
+          });
+
+        dashboard.appointmentWorkspace =
+          await buildAppointmentWorkspace(crm,{
             env:process.env
           });
 
