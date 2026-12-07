@@ -34,7 +34,14 @@ function fixture(){
     PHASE28_PROSPECT_EMAIL_AUTH_LIVE_ENABLED:"true",
     PHASE28_PROSPECT_AUTH_EMAIL_DELIVERY_ENABLED:"true",
     PHASE28_SAFE_PROSPECT_CONTEXT_ENABLED:"true",
-    PROSPECT_AUTH_RESEND_API_KEY:"re_fictional_secret",
+    PHASE28_PROSPECT_AUTH_ASYNC_ENABLED:"true",
+    PHASE28_PROSPECT_AUTH_ASYNC_LIVE_ENABLED:"true",
+    PROSPECT_AUTH_QUEUE_LOCATION:"us-east1",
+    PROSPECT_AUTH_QUEUE:"rental-prospect-auth-live",
+    PROSPECT_AUTH_TASK_INVOKER:
+      "rental-auth-task-live@altruistic-platform.iam.gserviceaccount.com",
+    PROSPECT_AUTH_WORKER_ORIGIN:
+      "https://rental-prospect-auth-live-fixture.run.app",
     CRM_TURNSTILE_SITE_KEY:"fictional_site_key",
     CRM_TURNSTILE_SECRET:"fictional_turnstile_secret"
   };

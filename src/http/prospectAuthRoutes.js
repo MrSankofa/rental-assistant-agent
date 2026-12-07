@@ -2,9 +2,17 @@
 
 const {
   enabled,
-  normalizeRequest,
-  requestProspectAuthentication
+  normalizeRequest
 }=require("../crm/prospectEmailAuthentication");
+
+const {
+  enqueueAuthRequest
+}=require("../crm/prospectAuthRequests");
+
+const {
+  dispatchConfig,
+  makeAuthDispatcher
+}=require("../crm/prospectAuthDispatch");
 
 const {
   turnstileConfigured,
@@ -36,9 +44,7 @@ function ready(crm,env){
     enabled(crm,env) &&
     turnstileConfigured(env) &&
     env.PHASE28_SAFE_PROSPECT_CONTEXT_ENABLED==="true" &&
-    env.PHASE28_PROSPECT_AUTH_EMAIL_DELIVERY_ENABLED==="true" &&
-    typeof env.PROSPECT_AUTH_RESEND_API_KEY==="string" &&
-    env.PROSPECT_AUTH_RESEND_API_KEY.startsWith("re_")
+    dispatchConfig(crm,env)!==null
   );
 }
 
@@ -107,10 +113,21 @@ async function readRequest(req){
   return data;
 }
 
+async function submitAuthentication(
+  crm,input,{env,humanVerified}
+){
+  return enqueueAuthRequest(
+    crm,input,{
+      humanVerified,
+      dispatch:makeAuthDispatcher(crm,env)
+    }
+  );
+}
+
 async function handleProspectAuthRoute({
   req,res,crm,env={},pathname,
   verify=verifyProspectAuthentication,
-  authenticate=requestProspectAuthentication,
+  authenticate=submitAuthentication,
   limiter=guard
 }){
   if(![STATUS,REQUEST].includes(pathname)){

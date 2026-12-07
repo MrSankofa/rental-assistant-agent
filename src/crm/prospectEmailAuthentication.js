@@ -132,6 +132,138 @@ function makeAuthenticationEmail({
   };
 }
 
+function workerEnabled(crm,env){
+  const staging=
+    env.K_SERVICE==="rental-prospect-auth-staging" &&
+    crm?.scope==="rental-staging" &&
+    crm.store?.databaseId==="rental-email-staging" &&
+    env.CRM_DATABASE==="rental-email-staging" &&
+    env.PHASE28_PROSPECT_AUTH_TEST_DELIVERY==="true";
+
+  const live=
+    env.K_SERVICE==="rental-prospect-auth-live" &&
+    crm?.scope==="rental-live" &&
+    crm.store?.databaseId==="rental-leads-prod" &&
+    env.CRM_DATABASE==="rental-leads-prod" &&
+    env.PHASE28_PROSPECT_AUTH_WORKER_LIVE_ENABLED==="true";
+
+  return Boolean(
+    (staging || live) &&
+    env.GOOGLE_CLOUD_PROJECT==="altruistic-platform" &&
+    env.CRM_SCOPE===crm.scope &&
+    env.CRM_BACKEND==="firestore" &&
+    env.CRM_DELIVERY_MODE==="disabled" &&
+    env.CRM_PRODUCTION_EMAIL_ENABLED==="false" &&
+    env.PHASE28_PROSPECT_AUTH_WORKER_ENABLED==="true" &&
+    env.PHASE28_PROSPECT_AUTH_EMAIL_DELIVERY_ENABLED==="true" &&
+    typeof env.PROSPECT_AUTH_RESEND_API_KEY==="string" &&
+    env.PROSPECT_AUTH_RESEND_API_KEY.startsWith("re_") &&
+    env.CRM_REAL_INTAKE_ENABLED!=="true" &&
+    env.CRM_PUBLIC_INTAKE_ENABLED!=="true" &&
+    env.CRM_STAFF_ENABLED!=="true" &&
+    env.CRM_REAL_STAFF_ENABLED!=="true" &&
+    !env.FIRESTORE_EMULATOR_HOST &&
+    !env.RESEND_API_KEY &&
+    (
+      live
+        ?env.AUTH_LINK_ORIGIN===
+          "https://rentals.altruisticdevelopment.com"
+        :env.AUTH_LINK_ORIGIN===
+          "https://rental-assistant-staging-mucnnafpaa-ul.a.run.app"
+    )
+  );
+}
+
+async function deliverVerifiedAuthentication(
+  crm,input,{
+    env={},
+    now=Date.now(),
+    loadCandidates,
+    issue=issueReturnLink,
+    deliver=sendResendEmail
+  }={}
+){
+  if(!workerEnabled(crm,env)){
+    throw Error("Authentication worker not authorized");
+  }
+
+  const request=normalizeRequest(input);
+
+  if(!request){
+    return ACCEPTED;
+  }
+
+  const staging=crm.scope==="rental-staging";
+
+  if(staging &&
+     request.email!==env.PHASE28_AUTH_TEST_RECIPIENT){
+    return ACCEPTED;
+  }
+
+  const lookup=loadCandidates ||
+    makeCalendlyCandidateLookup(crm);
+
+  const candidates=await lookup(request);
+
+  if(candidates?.complete!==true ||
+     candidates.contacts?.length!==1 ||
+     candidates.engagements?.length!==1){
+    return ACCEPTED;
+  }
+
+  const contact=candidates.contacts[0];
+  const engagement=candidates.engagements[0];
+
+  if(!contact ||
+     !engagement ||
+     contact.archivedAt ||
+     engagement.archivedAt ||
+     engagement.supersededBy ||
+     (contact.scope && contact.scope!==crm.scope) ||
+     (engagement.scope && engagement.scope!==crm.scope) ||
+     contact.email?.trim().toLowerCase()!==request.email ||
+     engagement.contactId!==contact.id ||
+     engagement.targetId!==request.propertyId ||
+     engagement.domain!=="rental" ||
+     CLOSED_STAGES.has(engagement.stage)){
+    return ACCEPTED;
+  }
+
+  if(staging &&
+     (
+       !/^Fictional\s+/i.test(contact.name || "") ||
+       contact.phone
+     )){
+    return ACCEPTED;
+  }
+
+  const link=await issue(crm.store,{
+    contactId:contact.id,
+    engagementId:engagement.id,
+    email:request.email
+  },{
+    clock:()=>now,
+    ttlMs:AUTH_LINK_TTL_MS
+  });
+
+  const message=makeAuthenticationEmail({
+    email:request.email,
+    token:link.token,
+    origin:env.AUTH_LINK_ORIGIN
+  });
+
+  await deliver(message,{
+    apiKey:env.PROSPECT_AUTH_RESEND_API_KEY,
+    fetchFn:(url,options)=>globalThis.fetch(url,{
+      ...options,
+      redirect:"error",
+      signal:AbortSignal.timeout(5000)
+    })
+  });
+
+  return ACCEPTED;
+}
+
 async function requestProspectAuthentication(
   crm,input,{
     env={},
@@ -252,6 +384,8 @@ async function requestProspectAuthentication(
 }
 
 module.exports={
+  workerEnabled,
+  deliverVerifiedAuthentication,
   enabled,
   normalizeRequest,
   makeAuthenticationEmail,
