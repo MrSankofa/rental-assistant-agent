@@ -9,6 +9,9 @@ const {
   firebaseOrigin
 }=require("./publicOrigins");
 
+const {safeProspectContext} =
+  require("../crm/prospectSafeContext");
+
 const COOKIE = "__Host-rental_prospect";
 const FIREBASE_COOKIE = "__session";
 
@@ -103,7 +106,11 @@ async function handleProspectSession({req, res, crm, env, pathname}) {
     if (!session) { reply(res, 401, { error: "Session required" }); return true; }
     try {
       const context = await getProspectContext(crm.store, session);
-      const { engagementId, ...safeContext } = context;
+      const projectedContext =
+        env.PHASE28_SAFE_PROSPECT_CONTEXT_ENABLED==="true"
+          ?safeProspectContext(context)
+          :context;
+      const { engagementId, ...safeContext } = projectedContext;
       if (pathname === "/api/prospect/conversation") {
         const conversation = await loadConversation(crm.store,engagementId);
         reply(res,200,{...safeContext,turns:conversation.turns});

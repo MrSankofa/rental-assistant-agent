@@ -19,7 +19,15 @@ const isToken = value => typeof value === "string" && /^[A-Za-z0-9_-]{40,100}$/.
 
 // Token bytes are returned only to trusted mail/HTTP orchestration.
 // They must never be placed in CRM records, logs, or public responses.
-async function issueReturnLink(store, { contactId, engagementId, email }, { clock = Date.now } = {}) {
+async function issueReturnLink(store, { contactId, engagementId, email }, {
+  clock = Date.now,
+  ttlMs = LINK_TTL_MS
+} = {}) {
+  if (!Number.isInteger(ttlMs) ||
+      ttlMs < 60000 ||
+      ttlMs > LINK_TTL_MS) {
+    throw fail(400, "Invalid link lifetime");
+  }
   if (!/^c_[0-9a-f]{40}$/.test(contactId || "") ||
       !/^e_[0-9a-f]{40}$/.test(engagementId || "") ||
       typeof email !== "string") throw fail(400, "Invalid identity reference");
@@ -28,6 +36,7 @@ async function issueReturnLink(store, { contactId, engagementId, email }, { cloc
   if (!contact || !engagement ||
       contact.value.archivedAt ||
       engagement.value.archivedAt ||
+      engagement.value.supersededBy ||
       contact.value.email?.toLowerCase() !== email.trim().toLowerCase() ||
       engagement.value.contactId !== contactId ||
       engagement.value.domain !== "rental") throw fail(404, "Identity not available");
@@ -38,7 +47,7 @@ async function issueReturnLink(store, { contactId, engagementId, email }, { cloc
     identityEpoch: contact.value.identityEpoch || null,
     sessionEpoch: engagement.value.sessionEpoch || null,
     createdAt: iso(issuedAt),
-    expiresAt: iso(issuedAt + LINK_TTL_MS), consumedAt: null };
+    expiresAt: iso(issuedAt + ttlMs), consumedAt: null };
   try {
     await store.commit([
       {
@@ -79,7 +88,9 @@ async function exchangeReturnLink(store, raw, { clock = Date.now } = {}) {
   const id = "rl_" + digest(raw);
   const row = await store.get("returnlinks", id);
   const current = nowMs(clock);
-  if (!row || row.value.consumedAt || Date.parse(row.value.expiresAt) <= current)
+  if (!row || row.value.consumedAt ||
+      !Number.isFinite(Date.parse(row.value.expiresAt)) ||
+      Date.parse(row.value.expiresAt) <= current)
     throw fail(401, "Invalid or expired link");
 
   // Verify the linked records still agree before issuing a session.
@@ -88,6 +99,7 @@ async function exchangeReturnLink(store, raw, { clock = Date.now } = {}) {
   if (!contact || !engagement ||
       contact.value.archivedAt ||
       engagement.value.archivedAt ||
+      engagement.value.supersededBy ||
       (row.value.identityEpoch || null) !==
         (contact.value.identityEpoch || null) ||
       (row.value.sessionEpoch || null) !==
@@ -158,6 +170,7 @@ async function getProspectContext(store, rawSession, { clock = Date.now } = {}) 
   if (!isToken(rawSession)) throw fail(401, "Session required");
   const sessionRow = await store.get("prospectsessions", "ps_" + digest(rawSession));
   if (!sessionRow || sessionRow.value.revokedAt ||
+      !Number.isFinite(Date.parse(sessionRow.value.expiresAt)) ||
       Date.parse(sessionRow.value.expiresAt) <= nowMs(clock))
     throw fail(401, "Session expired");
   const { contactId, engagementId } = sessionRow.value;
@@ -166,6 +179,7 @@ async function getProspectContext(store, rawSession, { clock = Date.now } = {}) 
   if (!contact || !engagement ||
       contact.value.archivedAt ||
       engagement.value.archivedAt ||
+      engagement.value.supersededBy ||
       (sessionRow.value.identityEpoch || null) !==
         (contact.value.identityEpoch || null) ||
       (sessionRow.value.sessionEpoch || null) !==

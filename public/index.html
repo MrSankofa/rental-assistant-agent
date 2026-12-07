@@ -229,6 +229,52 @@
           </section>
         </div>
       </div>
+      <section id="returningProspectPanel" hidden
+        aria-labelledby="returningProspectHeading"
+        style="padding:12px 16px;border-top:1px solid #dce4ef;">
+        <button id="openReturningProspect" type="button"
+          class="suggestion">Continue an existing inquiry</button>
+
+        <button id="prospectSignOut" type="button"
+          class="suggestion" hidden>Sign out</button>
+
+        <form id="returningProspectForm" hidden
+          style="padding-top:12px;">
+          <h2 id="returningProspectHeading"
+            style="font-size:16px;">Welcome back</h2>
+
+          <p>Enter the email address you used for your rental
+            inquiry. We will send a secure link if we can match
+            your information.</p>
+
+          <label for="returningProspectEmail">Email address</label>
+          <input id="returningProspectEmail" type="email"
+            name="email" maxlength="254" required
+            autocomplete="email"
+            style="width:100%;margin:6px 0 12px;padding:10px;">
+
+          <label for="returningProspectProperty">Property</label>
+          <select id="returningProspectProperty"
+            name="propertyId" required
+            style="width:100%;margin:6px 0 12px;padding:10px;">
+            <option value="">Select your property</option>
+            <option value="ziegler">Dearborn Heights</option>
+            <option value="virginia">Detroit</option>
+          </select>
+
+          <div id="returningProspectChallenge"></div>
+
+          <button id="requestProspectLink" type="submit"
+            class="primary-button">Send secure link</button>
+
+          <button id="closeReturningProspect" type="button"
+            class="suggestion">Cancel</button>
+        </form>
+
+        <p id="returningProspectStatus"
+          aria-live="polite"></p>
+      </section>
+
       <form id="chatForm" class="chat-composer">
         <input id="messageInput" aria-label="Your rental question" placeholder="Ask about a rental property..." maxlength="2000" required>
         <button id="sendButton" class="primary-button" type="submit">Send</button>
@@ -615,6 +661,7 @@
         const context = await response.json();
         if (!Array.isArray(context.turns)) return;
         verifiedProspect = true;
+        updateReturningProspectControls();
         previousResponseId = null;
         sessionStorage.removeItem("rentalAssistantResponseId");
         if (["ziegler","virginia"].includes(context.propertyId)) {
@@ -667,6 +714,206 @@
       }
     }
     renderSuggestions();
+
+    let authSiteKey = null;
+    let authWidgetId = null;
+
+    function updateReturningProspectControls() {
+      const panel=document.getElementById("returningProspectPanel");
+      const open=document.getElementById("openReturningProspect");
+      const logout=document.getElementById("prospectSignOut");
+      panel.hidden=!(authSiteKey || verifiedProspect);
+      open.hidden=verifiedProspect || !authSiteKey;
+      logout.hidden=!verifiedProspect;
+
+      if(verifiedProspect){
+        document.getElementById("returningProspectForm").hidden=true;
+      }
+    }
+
+    function renderAuthenticationChallenge(){
+      const form=document.getElementById("returningProspectForm");
+      if(form.hidden || !authSiteKey ||
+         authWidgetId!==null ||
+         !window.turnstile ||
+         typeof window.turnstile.render!=="function"){
+        return;
+      }
+
+      try{
+        authWidgetId=window.turnstile.render(
+          document.getElementById("returningProspectChallenge"),{
+            sitekey:authSiteKey,
+            action:"rental_authentication",
+            retry:"auto",
+            "error-callback":()=>{
+              document.getElementById("returningProspectStatus")
+                .textContent="Verification unavailable. Please try again.";
+            },
+            "expired-callback":()=>{
+              document.getElementById("returningProspectStatus")
+                .textContent="Please complete verification again.";
+            }
+          }
+        );
+      }catch(_){
+        document.getElementById("returningProspectStatus")
+          .textContent="Verification could not start.";
+      }
+    }
+
+    async function initializeReturningProspect(){
+      try{
+        const response=await fetch(
+          "/api/prospect/auth/status",{cache:"no-store"}
+        );
+
+        if(!response.ok)return;
+
+        const status=await response.json();
+
+        if(status.enabled===true &&
+           typeof status.turnstileSiteKey==="string" &&
+           /^[A-Za-z0-9_-]{10,200}$/.test(status.turnstileSiteKey)){
+          authSiteKey=status.turnstileSiteKey;
+          updateReturningProspectControls();
+        }
+      }catch(_){
+        // Existing anonymous rental inquiries remain available.
+      }
+    }
+
+    document.getElementById("openReturningProspect")
+      .addEventListener("click",()=>{
+        if(!authSiteKey)return;
+        const form=document.getElementById("returningProspectForm");
+        form.hidden=false;
+        document.getElementById("returningProspectStatus")
+          .textContent="";
+
+        if(["ziegler","virginia"].includes(currentPropertyId)){
+          document.getElementById("returningProspectProperty")
+            .value=currentPropertyId;
+        }
+
+        if(window.turnstile){
+          renderAuthenticationChallenge();
+        }else{
+          const existing=Array.from(document.scripts).find(script=>
+            script.src.startsWith(
+              "https://challenges.cloudflare.com/turnstile/v0/api.js"
+            )
+          );
+
+          if(existing){
+            existing.addEventListener(
+              "load",renderAuthenticationChallenge,{once:true}
+            );
+          }else{
+            const script=document.createElement("script");
+            script.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+            script.async=true;
+            script.onload=renderAuthenticationChallenge;
+            script.onerror=()=>{
+              document.getElementById("returningProspectStatus")
+                .textContent="Verification unavailable. Please reload.";
+            };
+            document.head.appendChild(script);
+          }
+        }
+
+        document.getElementById("returningProspectEmail").focus();
+      });
+
+    document.getElementById("closeReturningProspect")
+      .addEventListener("click",()=>{
+        document.getElementById("returningProspectForm").hidden=true;
+      });
+
+    document.getElementById("returningProspectForm")
+      .addEventListener("submit",async event=>{
+        event.preventDefault();
+
+        const form=event.currentTarget;
+        const submit=document.getElementById("requestProspectLink");
+        const notice=document.getElementById("returningProspectStatus");
+
+        if(submit.disabled)return;
+
+        const token=window.turnstile && authWidgetId!==null
+          ?window.turnstile.getResponse(authWidgetId):"";
+
+        if(!token){
+          notice.textContent="Complete human verification first.";
+          return;
+        }
+
+        submit.disabled=true;
+        notice.textContent="Submitting your secure access request...";
+
+        try{
+          const data=new FormData(form);
+
+          const response=await fetch("/api/prospect/auth/request",{
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            credentials:"same-origin",
+            body:JSON.stringify({
+              email:String(data.get("email") || "").trim(),
+              propertyId:data.get("propertyId"),
+              turnstileToken:token
+            })
+          });
+
+          if(response.status!==202){
+            throw Error("Request unavailable");
+          }
+
+          form.reset();
+          form.hidden=true;
+
+          notice.textContent=
+            "If an eligible inquiry matches your information, "+
+            "you will receive a secure link by email. "+
+            "Check your inbox and spam folder.";
+        }catch(_){
+          notice.textContent=
+            "Unable to submit your request. Please try again.";
+        }finally{
+          submit.disabled=false;
+
+          if(window.turnstile && authWidgetId!==null){
+            window.turnstile.reset(authWidgetId);
+          }
+        }
+      });
+
+    document.getElementById("prospectSignOut")
+      .addEventListener("click",async event=>{
+        const button=event.currentTarget;
+        button.disabled=true;
+
+        try{
+          const response=await fetch("/api/prospect/session",{
+            method:"DELETE",
+            headers:{"Content-Type":"application/json"},
+            credentials:"same-origin"
+          });
+
+          if(!response.ok)throw Error("Sign out unavailable");
+
+          sessionStorage.removeItem("rentalAssistantResponseId");
+
+          // Remove private conversation content from the visible page.
+          location.replace(location.pathname);
+        }catch(_){
+          button.disabled=false;
+          document.getElementById("returningProspectStatus")
+            .textContent="Unable to sign out. Please try again.";
+        }
+      });
+
+    initializeReturningProspect();
     restoreVerifiedProspect();
 
     function createTurn(role, bubble) {

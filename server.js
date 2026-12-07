@@ -23,6 +23,12 @@ const liveInventory =
   require("./src/agent/liveRentalInventory");
 const { handleProspectSession, parseSessionCookie, hasSessionCookie, authorizedOrigin } = require("./src/http/prospectSessionRoutes");
 const { getProspectContext } = require("./src/crm/prospectIdentity");
+const {safeProspectContext} =
+  require("./src/crm/prospectSafeContext");
+
+const {handleProspectAuthRoute} =
+  require("./src/http/prospectAuthRoutes");
+
 const { loadConversation, appendConversation } = require("./src/crm/prospectConversation");
 
 
@@ -116,6 +122,10 @@ function sendJson(res, status, data) {
 
 const server = http.createServer(async (req, res) => {
   const pathname = requestPath(req.url);
+
+  if (await handleProspectAuthRoute({
+    req,res,crm,env:process.env,pathname
+  })) return;
 
   // Opt-in prospect authentication. Existing production requests remain unchanged.
   if (await handleProspectSession({req,res,crm,env:process.env,pathname})) return;
@@ -807,7 +817,11 @@ const server = http.createServer(async (req, res) => {
         verifiedProspect ? null : previousResponseId,
         { followUpFormAvailable: publicIntakeStatus.publicIntakeEnabled,
           guidedShowingFormAvailable: publicIntakeStatus.stagingTestMode,
-          verifiedProspect,
+          verifiedProspect:
+            verifiedProspect &&
+            process.env.PHASE28_SAFE_PROSPECT_CONTEXT_ENABLED==="true"
+              ?safeProspectContext(verifiedProspect)
+              :verifiedProspect,
           priorTurns:history?.turns || [],
           currentInventory }
       );

@@ -96,3 +96,115 @@ describe("Phase 21 verified prospect context foundation", () => {
       .rejects.toMatchObject({status:403});
   });
 });
+
+test("superseded engagement cannot receive return links",async()=>{
+  const store=await fixture();
+
+  const row=await store.get(
+    "engagements",engagementId
+  );
+
+  await store.replace(
+    "engagements",engagementId,{
+      ...row.value,
+      supersededBy:anotherEngagement
+    },row.version
+  );
+
+  await expect(issueReturnLink(
+    store,{contactId,engagementId,email}
+  )).rejects.toMatchObject({status:404});
+});
+
+test("superseded engagement invalidates existing session",async()=>{
+  const store=await fixture();
+
+  const link=await issueReturnLink(
+    store,{contactId,engagementId,email}
+  );
+
+  const session=await exchangeReturnLink(
+    store,link.token
+  );
+
+  const row=await store.get(
+    "engagements",engagementId
+  );
+
+  await store.replace(
+    "engagements",engagementId,{
+      ...row.value,
+      supersededBy:anotherEngagement
+    },row.version
+  );
+
+  await expect(getProspectContext(
+    store,session.sessionToken
+  )).rejects.toMatchObject({status:403});
+});
+
+test("invalid token expiration fails closed",async()=>{
+  const store=await fixture();
+
+  const link=await issueReturnLink(
+    store,{contactId,engagementId,email}
+  );
+
+  const record=(await store.list("returnlinks"))[0];
+
+  const row=await store.get(
+    "returnlinks",record.id
+  );
+
+  await store.replace(
+    "returnlinks",record.id,{
+      ...row.value,
+      expiresAt:"invalid-date"
+    },row.version
+  );
+
+  await expect(exchangeReturnLink(
+    store,link.token
+  )).rejects.toMatchObject({status:401});
+});
+
+test("invalid session expiration fails closed",async()=>{
+  const store=await fixture();
+
+  const link=await issueReturnLink(
+    store,{contactId,engagementId,email}
+  );
+
+  const session=await exchangeReturnLink(
+    store,link.token
+  );
+
+  const record=(
+    await store.list("prospectsessions")
+  )[0];
+
+  const row=await store.get(
+    "prospectsessions",record.id
+  );
+
+  await store.replace(
+    "prospectsessions",record.id,{
+      ...row.value,
+      expiresAt:"invalid-date"
+    },row.version
+  );
+
+  await expect(getProspectContext(
+    store,session.sessionToken
+  )).rejects.toMatchObject({status:401});
+});
+
+test("return link lifetime cannot exceed original maximum",async()=>{
+  const store=await fixture();
+
+  await expect(issueReturnLink(
+    store,{contactId,engagementId,email},{
+      ttlMs:LINK_TTL_MS+1000
+    }
+  )).rejects.toMatchObject({status:400});
+});

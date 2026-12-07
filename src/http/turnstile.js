@@ -7,6 +7,8 @@ const {allowedPublicOrigin} =
 // Fictional staging and staff paths do not call this module.
 const VERIFY_URL="https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const ACTION="rental_inquiry";
+const AUTH_ACTION="rental_authentication";
+
 const credential=value=>typeof value==="string" &&
   /^[A-Za-z0-9_-]{10,200}$/.test(value);
 const blocked=()=>Object.assign(new Error("Human verification required"),{status:403});
@@ -21,8 +23,11 @@ async function verifyRealInquiry({
   env,
   token,
   requestOrigin=env.PUBLIC_ORIGIN,
-  fetchFn=globalThis.fetch
+  fetchFn=globalThis.fetch,
+  expectedAction=ACTION
 }) {
+  if (![ACTION,AUTH_ACTION].includes(expectedAction))
+    throw blocked();
   if (!turnstileConfigured(env) ||
       typeof token!=="string" || token.length<1 || token.length>2048 ||
       typeof fetchFn!=="function") throw blocked();
@@ -52,8 +57,22 @@ async function verifyRealInquiry({
     result=await response.json();
   } catch (_) { throw blocked(); }
   if(result?.success!==true || result.hostname!==hostname ||
-      result.action!==ACTION) throw blocked();
+      result.action!==expectedAction) throw blocked();
   return true;
 }
 
-module.exports={ACTION,VERIFY_URL,turnstileConfigured,verifyRealInquiry};
+async function verifyProspectAuthentication(options){
+  return verifyRealInquiry({
+    ...options,
+    expectedAction:AUTH_ACTION
+  });
+}
+
+module.exports={
+  ACTION,
+  AUTH_ACTION,
+  VERIFY_URL,
+  turnstileConfigured,
+  verifyRealInquiry,
+  verifyProspectAuthentication
+};
