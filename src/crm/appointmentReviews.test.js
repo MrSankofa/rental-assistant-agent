@@ -299,3 +299,45 @@ test("stale provider inventory cannot authorize confirmation",async()=>{
     status:409
   });
 });
+
+test("concurrent booking creation prevents conflicting non-tour review",async()=>{
+
+  const f=await fixture();
+
+  const commit=f.crm.store.commit.bind(
+    f.crm.store
+  );
+
+  f.crm.store.commit=async writes=>{
+
+    await f.crm.store.create(
+      "bookings",bookingId,{
+        id:bookingId,
+        engagementId:"e_"+"b".repeat(40),
+        status:"scheduled"
+      }
+    );
+
+    return commit(writes);
+
+  };
+
+  await expect(
+    f.confirm("other-appointment")
+  ).rejects.toMatchObject({
+    status:409
+  });
+
+  expect(await f.crm.store.list(
+    COLLECTION
+  )).toHaveLength(0);
+
+  expect(await f.crm.store.list(
+    "audits"
+  )).toHaveLength(0);
+
+  expect(await f.crm.store.get(
+    "bookings",bookingId
+  )).not.toBeNull();
+
+});

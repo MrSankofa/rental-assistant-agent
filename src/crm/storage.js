@@ -25,19 +25,21 @@ function validateCommit(writes) {
 
   return writes.map(write => {
     if (!write ||
-        !["create", "replace", "delete"].includes(write.operation) ||
+        !["create", "replace", "delete", "assertAbsent"].includes(write.operation) ||
         typeof write.collection !== "string" ||
         typeof write.id !== "string" ||
         !/^[a-z][a-z0-9-]{2,40}$/.test(write.collection) ||
         !/^[a-zA-Z0-9_-]{8,120}$/.test(write.id) ||
-        (write.operation !== "delete" &&
+        (["create","replace"].includes(write.operation) &&
          (
            !write.value ||
            typeof write.value !== "object" ||
            Array.isArray(write.value)
          )) ||
-        (write.operation === "delete" &&
-         Object.hasOwn(write,"value"))) {
+        (["delete","assertAbsent"].includes(write.operation) &&
+         Object.hasOwn(write,"value")) ||
+        (write.operation==="assertAbsent" &&
+         Object.hasOwn(write,"expectedVersion"))) {
       throw new Error("Invalid atomic write");
     }
 
@@ -55,7 +57,7 @@ function validateCommit(writes) {
 
     seen.add(key);
 
-    return write.operation==="delete"
+    return ["delete","assertAbsent"].includes(write.operation)
       ? {...write}
       : {...write, value: copy(write.value)};
   });
@@ -91,7 +93,9 @@ class MemoryStore {
       const key = this.key(write.collection, write.id);
       const current = this.rows.get(key);
 
-      if (write.operation === "create" && current) {
+      if (["create","assertAbsent"].includes(
+        write.operation
+      ) && current) {
         throw new StoreConflict();
       }
 
@@ -99,6 +103,11 @@ class MemoryStore {
           (!current ||
            String(current.version) !== write.expectedVersion)) {
         throw new StoreConflict();
+      }
+
+      // Absence assertions do not create or modify records.
+      if(write.operation==="assertAbsent"){
+        continue;
       }
 
       prepared.push([
@@ -246,11 +255,12 @@ class FirestoreStore {
       const path = this.path(write.collection, write.id);
       const name = path.split("/v1/")[1];
 
-      const currentDocument = write.operation === "create"
+      const currentDocument =
+        ["create","assertAbsent"].includes(write.operation)
         ? {exists: false}
         : {updateTime: write.expectedVersion};
 
-      if(write.operation==="delete"){
+      if(["delete","assertAbsent"].includes(write.operation)){
         return {
           delete:name,
           currentDocument

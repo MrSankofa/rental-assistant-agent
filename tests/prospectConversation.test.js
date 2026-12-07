@@ -40,3 +40,47 @@ describe("Phase 21 bounded durable conversation",()=>{
    ])).rejects.toMatchObject({status:400});
  });
 });
+
+test("new booking invalidates a conversation generated from missing booking context",async()=>{
+
+  const store=new MemoryStore();
+
+  const bookingId="b_"+"f".repeat(40);
+
+  await store.create(
+    "engagements",id,{
+      id,
+      stage:"TOUR_SCHEDULED",
+      activeTourBookingId:bookingId
+    }
+  );
+
+  const engagementRow=await store.get(
+    "engagements",id
+  );
+
+  await store.create(
+    "bookings",bookingId,{
+      id:bookingId,
+      engagementId:id,
+      status:"scheduled"
+    }
+  );
+
+  await expect(appendConversation(
+    store,id,null,pair(1),{
+      engagementRow,
+      absentBookingId:bookingId
+    }
+  )).rejects.toMatchObject({
+    status:409
+  });
+
+  expect(await loadConversation(
+    store,id
+  )).toEqual({
+    turns:[],
+    version:null
+  });
+
+});

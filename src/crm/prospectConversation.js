@@ -62,11 +62,13 @@ async function appendConversation(store, engagementId, expectedVersion, pair,
     engagementRow = null,
     loadedMemory = null,
     authorizationRows = null,
-    bookingRow = null
+    bookingRow = null,
+    absentBookingId = null
   } = {}) {
   const id = docId(engagementId);
 
-  if((loadedMemory || authorizationRows || bookingRow) &&
+  if((loadedMemory || authorizationRows ||
+      bookingRow || absentBookingId) &&
      !engagementRow){
     throw fail(403,"Verified engagement required");
   }
@@ -155,6 +157,24 @@ async function appendConversation(store, engagementId, expectedVersion, pair,
           expectedVersion:contactRow.version,
           value:contactRow.value
         });
+      }
+
+      if(absentBookingId){
+
+        if(bookingRow ||
+           absentBookingId!==
+             engagementRow.value.activeTourBookingId){
+
+          throw fail(403,"Booking context unavailable");
+
+        }
+
+        guards.push({
+          operation:"assertAbsent",
+          collection:"bookings",
+          id:absentBookingId
+        });
+
       }
 
       if(bookingRow){

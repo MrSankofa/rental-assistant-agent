@@ -371,6 +371,11 @@ async function requestAssociation(
         REVIEW_COLLECTION,
         ctx.review.value.id,ctx.review
       ),
+      ...(!ctx.booking?[{
+        operation:"assertAbsent",
+        collection:"bookings",
+        id
+      }]:[]),
       {
         operation:previous?"replace":"create",
         collection:COLLECTION,
@@ -713,7 +718,8 @@ async function executeAssociation(
         stage:"TOUR_SCHEDULED",
         actor:command.requestedBy,
         at:timestamp,
-        evidence:"Landlord-approved provider-verified association"
+        evidence:"Landlord-approved provider-verified association",
+        operation:"landlord-approved-association"
       }
     ]
   };

@@ -1,7 +1,7 @@
 "use strict";
 
 const crypto = require("crypto");
-const { StoreConflict } = require("./storage");
+const { StoreConflict, MemoryStore } = require("./storage");
 const { isApprovedProperty } =
   require("./calendlyEventRegistry");
 
@@ -42,6 +42,7 @@ async function matchedEngagement(crm, event) {
   if (engagement.domain !== "rental" ||
       engagement.targetId !== event.propertyId ||
       engagement.archivedAt ||
+      engagement.supersededBy ||
       (engagement.scope && engagement.scope !== crm.scope) ||
       engagement.stage !== "TOUR_OFFERED" ||
       (engagement.activeTourBookingId &&
@@ -405,21 +406,91 @@ async function processBooking(crm, event) {
   const match = await matchedEngagement(crm, event);
   const now = new Date().toISOString();
 
+  // Lazy import avoids coupling module initialization
+  // to the appointment snapshot dependency graph.
+  const {
+    COLLECTION:reviewCollection,
+    reviewId
+  }=require("./appointmentReviews");
+
+  const reviewSupported=[
+    "rental-staging",
+    "rental-live"
+  ].includes(crm.scope);
+
+  // Preserve isolated in-memory workflows without
+  // weakening persistent environment requirements.
+  if(!reviewSupported &&
+     !(crm.store instanceof MemoryStore)){
+
+    throw fail(
+      503,"Booking review environment unavailable"
+    );
+
+  }
+
+  const reviewKey=reviewSupported
+    ?reviewId(crm.scope,id)
+    :null;
+
+  const reviewRow=reviewSupported
+    ?await crm.store.get(
+      reviewCollection,reviewKey
+    )
+    :null;
+
+  // A conflicting or malformed durable review
+  // must never authorize automatic association.
+  const reviewBlocksAssociation=Boolean(
+    reviewRow &&
+    (
+      reviewRow.value.id!==reviewKey ||
+      reviewRow.value.scope!==crm.scope ||
+      reviewRow.value.bookingId!==id ||
+      reviewRow.value.purpose!=="property-tour"
+    )
+  );
+
+  const reviewGuard=!reviewSupported
+    ?null
+    :reviewRow
+      ?{
+        operation:"replace",
+        collection:reviewCollection,
+        id:reviewKey,
+        expectedVersion:reviewRow.version,
+        value:reviewRow.value
+      }
+      :{
+        operation:"assertAbsent",
+        collection:reviewCollection,
+        id:reviewKey
+      };
+
   const record = {
     id,
     provider: "calendly",
     providerInviteeId: event.inviteeId,
     propertyId: event.propertyId,
-    engagementId: match ? event.engagementId : null,
+    engagementId:
+      match && !reviewBlocksAssociation
+        ?event.engagementId:null,
     startsAt: new Date(event.startsAt).toISOString(),
     endsAt: new Date(event.endsAt).toISOString(),
-    status: match ? "scheduled" : "pending-review",
-    crmSyncStatus: match ? "pending" : "requires-review",
+    status:
+      match && !reviewBlocksAssociation
+        ?"scheduled":"pending-review",
+    crmSyncStatus:
+      match && !reviewBlocksAssociation
+        ?"pending":"requires-review",
+    ...(reviewBlocksAssociation?{
+      reviewReason:"landlord-purpose-review"
+    }:{}),
     createdAt: now,
     updatedAt: now
   };
 
-  if (!match) {
+  if (!match || reviewBlocksAssociation) {
     const inserted=await crm.store.create(
       "bookings",id,record
     );
@@ -433,6 +504,7 @@ async function processBooking(crm, event) {
   // deletion and concurrent contact identity changes.
   try {
     await crm.store.commit([
+      ...(reviewGuard?[reviewGuard]:[]),
       {
         operation:"replace",
         collection:"contacts",

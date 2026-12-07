@@ -242,3 +242,106 @@ describe("Firestore atomic commit request", () => {
     expect(store.request).not.toHaveBeenCalled();
   });
 });
+
+describe("Phase 28 atomic absence assertions",()=>{
+
+  const absent={
+    operation:"assertAbsent",
+    collection:"bookings",
+    id:"booking_alpha"
+  };
+
+  test("asserts absence without creating a placeholder",async()=>{
+
+    const store=new MemoryStore();
+
+    await store.commit([
+      absent,
+      create("audits","audit_alpha",{})
+    ]);
+
+    expect(await store.get(
+      "bookings","booking_alpha"
+    )).toBeNull();
+
+    expect(await store.get(
+      "audits","audit_alpha"
+    )).not.toBeNull();
+
+  });
+
+  test("existing document rejects every write",async()=>{
+
+    const store=new MemoryStore();
+
+    await store.create(
+      "bookings","booking_alpha",{
+        state:"existing"
+      }
+    );
+
+    const before=await store.get(
+      "bookings","booking_alpha"
+    );
+
+    await expect(store.commit([
+      create("audits","audit_alpha",{}),
+      absent
+    ])).rejects.toBeInstanceOf(StoreConflict);
+
+    expect(await store.get(
+      "bookings","booking_alpha"
+    )).toEqual(before);
+
+    expect(await store.get(
+      "audits","audit_alpha"
+    )).toBeNull();
+
+  });
+
+  test("absence assertion rejects payload and version arguments",async()=>{
+
+    const store=new MemoryStore();
+
+    await expect(store.commit([{
+      ...absent,value:{}
+    }])).rejects.toThrow();
+
+    await expect(store.commit([{
+      ...absent,expectedVersion:"1"
+    }])).rejects.toThrow();
+
+  });
+
+  test("Firestore uses verified conditional deletion encoding",async()=>{
+
+    const store=new FirestoreStore({
+      projectId:"altruistic-platform",
+      databaseId:"rental-email-staging",
+      scope:"rental-staging",
+      fetchFn:jest.fn()
+    });
+
+    store.request=jest.fn()
+      .mockResolvedValue({});
+
+    await store.commit([
+      absent,
+      create("audits","audit_alpha",{})
+    ]);
+
+    const body=store.request.mock.calls[0][2];
+
+    expect(body.writes[0]).toEqual({
+      delete:
+        "projects/altruistic-platform/databases/"+
+        "rental-email-staging/documents/scopes/"+
+        "rental-staging/bookings/booking_alpha",
+      currentDocument:{
+        exists:false
+      }
+    });
+
+  });
+
+});

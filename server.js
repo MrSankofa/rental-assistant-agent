@@ -965,7 +965,9 @@ const server = http.createServer(async (req, res) => {
             engagementRow:verifiedEngagementRow,
             loadedMemory,
             authorizationRows,
-            bookingRow:operationalContext?.bookingRow || null
+            bookingRow:operationalContext?.bookingRow || null,
+            absentBookingId:
+              operationalContext?.absentBookingId || null
           });
         // Do not return a provider response ID for an authenticated session.
         sendJson(res,200,{answer:result.answer,propertyId:verifiedProspect.propertyId});

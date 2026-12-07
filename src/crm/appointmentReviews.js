@@ -324,6 +324,12 @@ async function confirmAppointmentPurpose(
       expectedVersion:bookingRow.version,
       value:bookingRow.value
     });
+  }else{
+    writes.push({
+      operation:"assertAbsent",
+      collection:"bookings",
+      id:bookingId
+    });
   }
 
   try{

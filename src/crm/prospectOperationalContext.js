@@ -166,7 +166,8 @@ async function loadProspectOperationalContext(
       booking:bookingRow?.value,
       now
     }),
-    bookingRow
+    bookingRow,
+    absentBookingId:bookingRow?null:id
   };
 }
 
