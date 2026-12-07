@@ -249,20 +249,77 @@ async function getProspectAuthorizationRows(
   };
 }
 
-async function revokeSession(store, rawSession, { clock = Date.now } = {}) {
-  if (!isToken(rawSession)) throw fail(401, "Session required");
-  const id = "ps_" + digest(rawSession);
-  const row = await store.get("prospectsessions", id);
-  if (!row) return false;
-  try {
-    await store.replace("prospectsessions", id,
-      { ...row.value, revokedAt: iso(nowMs(clock)) }, row.version);
-  } catch (error) {
-    if (error instanceof StoreConflict) return false;
-    throw error;
+async function revokeSession(
+  store,rawSession,{clock=Date.now}={}
+){
+
+  if(!isToken(rawSession)){
+    throw fail(401,"Session required");
   }
-  return true;
+
+  const id="ps_"+digest(rawSession);
+
+  // A chat commit may concurrently update the
+  // session version. Retry rather than reporting
+  // successful sign-out with a usable credential.
+  for(let attempt=0;attempt<5;attempt++){
+
+    const row=await store.get(
+      "prospectsessions",id
+    );
+
+    if(!row){
+      return false;
+    }
+
+    if(row.value.revokedAt){
+      return true;
+    }
+
+    try{
+
+      await store.replace(
+        "prospectsessions",
+        id,
+        {
+          ...row.value,
+          revokedAt:iso(nowMs(clock))
+        },
+        row.version
+      );
+
+      return true;
+
+    }catch(error){
+
+      if(!(error instanceof StoreConflict)){
+        throw error;
+      }
+
+    }
+
+  }
+
+  // A deleted or already revoked session is safe.
+  const current=await store.get(
+    "prospectsessions",id
+  );
+
+  if(!current){
+    return false;
+  }
+
+  if(current.value.revokedAt){
+    return true;
+  }
+
+  throw fail(
+    503,
+    "Session revocation could not be confirmed"
+  );
+
 }
+
 module.exports = { issueReturnLink, exchangeReturnLink, getProspectContext,
   getProspectAuthorizationRows,
   revokeSession, LINK_TTL_MS, SESSION_TTL_MS };
