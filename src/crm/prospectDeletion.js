@@ -345,6 +345,7 @@ async function inspectDeletion(
     "returnlinks",
     "prospectsessions",
     "prospectconversations",
+    "prospect-memory",
     "lease-owner-drafts",
     "lease-owner-draft-approvals"
   ]){
@@ -363,7 +364,8 @@ async function inspectDeletion(
       [
         "returnlinks",
         "prospectsessions",
-        "prospectconversations"
+        "prospectconversations",
+        "prospect-memory"
       ].includes(collection);
 
     if(!removable){

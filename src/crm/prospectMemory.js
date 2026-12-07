@@ -2,6 +2,11 @@
 
 const crypto=require("crypto");
 
+const {
+  ownershipBinding,
+  matchesOwnership
+}=require("./prospectMemoryOwnership");
+
 const RETENTION_DAYS=90;
 
 const COLLECTION="prospect-memory";
@@ -213,7 +218,8 @@ function extractProspectPreferences(
 
 async function loadProspectMemory(
   store,engagement,{
-    now=Date.now()
+    now=Date.now(),
+    contact=null
   }={}
 ){
   const id=memoryId(engagement?.id);
@@ -229,6 +235,10 @@ async function loadProspectMemory(
      engagement.supersededBy){
     throw fail(403,"Memory unavailable");
   }
+
+  const binding=contact
+    ?ownershipBinding(engagement,contact)
+    :null;
 
   const row=await store.get(COLLECTION,id);
 
@@ -250,6 +260,8 @@ async function loadProspectMemory(
   const usable=
     Number.isFinite(expires) &&
     expires>now &&
+    (!binding ||
+      matchesOwnership(record,binding)) &&
     (record.sessionEpoch || null)===
       (engagement.sessionEpoch || null);
 
@@ -269,7 +281,8 @@ async function loadProspectMemory(
 
 function prepareMemoryWrite(
   engagement,loaded,message,{
-    now=Date.now()
+    now=Date.now(),
+    contact=null
   }={}
 ){
   const id=memoryId(engagement?.id);
@@ -287,6 +300,10 @@ function prepareMemoryWrite(
      )){
     throw fail(403,"Memory ownership unavailable");
   }
+
+  const binding=contact
+    ?ownershipBinding(engagement,contact)
+    :null;
 
   const extracted=extractProspectPreferences(
     message,{
@@ -313,6 +330,7 @@ function prepareMemoryWrite(
     contactId:engagement.contactId,
     propertyId:engagement.targetId,
     sessionEpoch:engagement.sessionEpoch || null,
+    ...(binding || {}),
     source:"prospect-explicit-statement",
     facts,
     updatedAt:new Date(now).toISOString(),

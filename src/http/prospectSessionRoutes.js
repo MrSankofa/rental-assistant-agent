@@ -1,5 +1,10 @@
 "use strict";
-const { exchangeReturnLink, getProspectContext, revokeSession } =
+const {
+  exchangeReturnLink,
+  getProspectContext,
+  getProspectAuthorizationRows,
+  revokeSession
+} =
   require("../crm/prospectIdentity");
 const { loadConversation } = require("../crm/prospectConversation");
 
@@ -112,8 +117,46 @@ async function handleProspectSession({req, res, crm, env, pathname}) {
           :context;
       const { engagementId, ...safeContext } = projectedContext;
       if (pathname === "/api/prospect/conversation") {
-        const conversation = await loadConversation(crm.store,engagementId);
-        reply(res,200,{...safeContext,turns:conversation.turns});
+        const authorizationRows=
+          await getProspectAuthorizationRows(
+            crm.store,session
+          );
+
+        if(authorizationRows.engagementRow.value.id!==engagementId ||
+           authorizationRows.engagementRow.value.stage!==context.stage ||
+           authorizationRows.engagementRow.value.targetId!==context.propertyId ||
+           authorizationRows.contactRow.value.name!==context.prospectName){
+
+          throw Error("Session context changed");
+
+        }
+
+        const conversation=await loadConversation(
+          crm.store,engagementId,{authorizationRows}
+        );
+
+        // Recheck authorization after reading private data.
+        const current=await getProspectAuthorizationRows(
+          crm.store,session
+        );
+
+        for(const key of [
+          "contactRow","engagementRow","sessionRow"
+        ]){
+
+          if(current[key].version!==
+             authorizationRows[key].version){
+
+            throw Error("Session context changed");
+
+          }
+
+        }
+
+        reply(res,200,{
+          ...safeContext,
+          turns:conversation.turns
+        });
       } else reply(res, 200, safeContext);
     } catch {
       reply(res, 401, { error: "Session unavailable" },

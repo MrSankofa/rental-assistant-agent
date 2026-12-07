@@ -870,43 +870,48 @@ const server = http.createServer(async (req, res) => {
         const sessionToken = parseSessionCookie(req.headers.cookie,process.env);
         if (!sessionToken) {sendJson(res,401,{error:"Session expired"});return;}
         try {
-          verifiedProspect = await getProspectContext(crm.store,sessionToken);
-          verifiedEngagementRow=await crm.store.get(
-            "engagements",verifiedProspect.engagementId
-          );
-
-          if(!verifiedEngagementRow ||
-             verifiedEngagementRow.value.archivedAt ||
-             verifiedEngagementRow.value.supersededBy){
-            sendJson(res,403,{
-              error:"Session unavailable"
-            });
-            return;
-          }
-
-          await getProspectContext(
+          verifiedProspect=await getProspectContext(
             crm.store,sessionToken
           );
 
-          history = await loadConversation(crm.store,verifiedProspect.engagementId);
+          authorizationRows=
+            await getProspectAuthorizationRows(
+              crm.store,sessionToken
+            );
+
+          verifiedEngagementRow=
+            authorizationRows.engagementRow;
+
+          if(verifiedEngagementRow.value.id!==
+               verifiedProspect.engagementId ||
+             verifiedEngagementRow.value.targetId!==
+               verifiedProspect.propertyId ||
+             verifiedEngagementRow.value.stage!==
+               verifiedProspect.stage ||
+             authorizationRows.contactRow.value.name!==
+               verifiedProspect.prospectName){
+
+            sendJson(res,409,{
+              error:"Your rental status changed. Please try again."
+            });
+            return;
+
+          }
+
+          history=await loadConversation(
+            crm.store,
+            verifiedProspect.engagementId,
+            {authorizationRows}
+          );
 
           if(intelligenceEnabled){
-            authorizationRows=
-              await getProspectAuthorizationRows(
-                crm.store,sessionToken
-              );
-
-            if(authorizationRows.engagementRow.version!==
-               verifiedEngagementRow.version){
-              sendJson(res,409,{
-                error:"Your rental status changed. Please try again."
-              });
-              return;
-            }
 
             loadedMemory=await loadProspectMemory(
               crm.store,
-              verifiedEngagementRow.value
+              verifiedEngagementRow.value,
+              {
+                contact:authorizationRows.contactRow.value
+              }
             );
 
             operationalContext=

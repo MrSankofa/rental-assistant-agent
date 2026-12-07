@@ -5,6 +5,11 @@ const {
   prepareMemoryWrite
 }=require("./prospectMemory");
 
+const {
+  ownershipBinding,
+  matchesOwnership
+}=require("./prospectMemoryOwnership");
+
 
 const MAX_TURNS = 20;
 const RETENTION_DAYS = 30;
@@ -17,11 +22,32 @@ const docId = engagementId => {
 const validTurn = turn => turn && ["user","assistant"].includes(turn.role) &&
   typeof turn.content === "string" && turn.content.length > 0 &&
   turn.content.length <= 4000;
-async function loadConversation(store, engagementId, { now = Date.now() } = {}) {
+async function loadConversation(
+  store,engagementId,{
+    now=Date.now(),
+    authorizationRows=null
+  }={}
+){
   const id = docId(engagementId);
+  const binding=authorizationRows
+    ?ownershipBinding(
+      authorizationRows.engagementRow.value,
+      authorizationRows.contactRow.value
+    )
+    :null;
+
+  if(binding && binding.engagementId!==engagementId){
+    throw fail(403,"Conversation ownership mismatch");
+  }
+
   const row = await store.get("prospectconversations", id);
   if (!row) return {turns:[], version:null};
   if (row.value.engagementId !== engagementId) throw fail(403,"Conversation mismatch");
+  if(binding &&
+     !matchesOwnership(row.value,binding)){
+    return {turns:[],version:row.version};
+  }
+
   const expires=Date.parse(row.value.expiresAt);
 
   if(!Number.isFinite(expires) || expires<=now)
@@ -51,10 +77,27 @@ async function appendConversation(store, engagementId, expectedVersion, pair,
   const row = await store.get("prospectconversations",id);
   if ((row?.version || null) !== expectedVersion)
     throw fail(409,"Conversation updated in another tab");
-  const existing = row && Date.parse(row.value.expiresAt) > now
-    ? row.value.turns : [];
+  const binding=authorizationRows
+    ?ownershipBinding(
+      engagementRow.value,
+      authorizationRows.contactRow.value
+    )
+    :null;
+
+  if(binding && binding.engagementId!==engagementId){
+    throw fail(403,"Conversation ownership mismatch");
+  }
+
+  const existing = row &&
+    row.value.engagementId===engagementId &&
+    Date.parse(row.value.expiresAt)>now &&
+    (!binding ||
+      matchesOwnership(row.value,binding))
+      ?row.value.turns
+      :[];
   if (!Array.isArray(existing)) throw fail(503,"Conversation unavailable");
   const next = {id,engagementId,
+    ...(binding || {}),
     turns:[...existing,...pair].slice(-MAX_TURNS),
     updatedAt:new Date(now).toISOString(),
     expiresAt:new Date(now + RETENTION_DAYS * 86400000).toISOString()};
@@ -72,7 +115,10 @@ async function appendConversation(store, engagementId, expectedVersion, pair,
           engagementRow.value,
           loadedMemory,
           pair[0].content,
-          {now}
+          {
+            now,
+            contact:authorizationRows?.contactRow?.value || null
+          }
         )
         :null;
 
