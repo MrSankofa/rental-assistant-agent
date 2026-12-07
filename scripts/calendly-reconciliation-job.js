@@ -164,8 +164,24 @@ function validate(env){
     throw Error("Association execution not authorized");
   }
 
+  const landlordReviewsEnabled=
+    env.PHASE28_RECONCILIATION_REVIEWS_ENABLED==="true";
+
+  if(landlordReviewsEnabled &&
+     (
+       !snapshotEnabled ||
+       mode!=="observe" ||
+       (
+         live &&
+         env.PHASE28_RECONCILIATION_REVIEWS_LIVE_ENABLED!=="true"
+       )
+     )){
+    throw Error("Landlord review reconciliation not authorized");
+  }
+
   return {
     ...target,
+    landlordReviewsEnabled,
     associationExecutionEnabled,
     associationCandidatesEnabled,
     snapshotEnabled,
@@ -240,7 +256,12 @@ async function run({
     const inventory=await provider.discover({now});
 
     discovery=await assessDiscovery(
-      crm,inventory
+      crm,inventory,{
+        now,
+        runId:result.runId,
+        useLandlordReviews:
+          config.landlordReviewsEnabled
+      }
     );
 
     if(config.snapshotEnabled){
@@ -307,6 +328,8 @@ async function run({
       inspected:discovery.inspected,
       excluded:discovery.excluded,
       issueCount:discovery.issues.length,
+      landlordReviewsApplied:
+        discovery.landlordReviewsApplied || 0,
       from:discovery.from,
       through:discovery.through,
       automaticImport:false

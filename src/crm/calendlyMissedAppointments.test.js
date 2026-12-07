@@ -226,3 +226,159 @@ test.each(["virginia","ziegler"])(
       .toEqual([]);
   }
 );
+
+const {
+  publishAppointmentSnapshot
+}=require("./calendlyAppointmentSnapshot");
+
+const {
+  inspectAppointmentReview,
+  confirmAppointmentPurpose
+}=require("./appointmentReviews");
+
+async function reviewedFixture(
+  purpose="property-tour"
+){
+  const f=await fixture();
+
+  const now=new Date(
+    "2026-12-06T23:00:00Z"
+  );
+
+  const runId="fictional-review-aware-run";
+
+  const actor=
+    "staff:accounts.google.com:123456789";
+
+  f.entry.invitee.questions_and_answers=[];
+
+  const inventory={
+    complete:true,
+    from:"2026-11-22T23:00:00Z",
+    through:"2027-01-05T23:00:00Z",
+    appointments:[f.entry]
+  };
+
+  await publishAppointmentSnapshot(
+    f.crm,inventory,{now,runId}
+  );
+
+  const inspection=await inspectAppointmentReview(
+    f.crm,f.id,{actor,now}
+  );
+
+  await confirmAppointmentPurpose(
+    f.crm,f.id,{
+      purpose,
+      confirmed:true,
+      expectedVersion:inspection.expectedVersion,
+      snapshotVersion:inspection.snapshotVersion
+    },{actor,now}
+  );
+
+  async function assess(overrides={}){
+    return assessMissedAppointments(
+      f.crm,inventory,{
+        now,
+        runId,
+        useLandlordReviews:true,
+        ...overrides
+      }
+    );
+  }
+
+  return {
+    ...f,now,inventory,assess
+  };
+}
+
+test("confirmed rental tour no longer produces undocumented purpose exception",async()=>{
+  const f=await reviewedFixture();
+
+  const result=await f.assess();
+
+  expect(result.landlordReviewsApplied)
+    .toBe(1);
+
+  expect(result.issues.map(
+    i=>i.classification
+  )).toEqual([
+    "missed-matched-appointment"
+  ]);
+});
+
+test("confirmed non-tour does not require rental association",async()=>{
+  const f=await reviewedFixture(
+    "other-appointment"
+  );
+
+  const result=await f.assess();
+
+  expect(result.issues).toEqual([]);
+
+  expect(result.landlordReviewsApplied)
+    .toBe(1);
+});
+
+test("material appointment change invalidates previous purpose review",async()=>{
+  const f=await reviewedFixture();
+
+  f.entry.scheduledEvent.start_time=
+    "2026-12-07T17:30:00Z";
+
+  const result=await f.assess();
+
+  expect(result.landlordReviewsApplied)
+    .toBe(0);
+
+  expect(result.issues[0].classification)
+    .toBe("undocumented-appointment-purpose");
+});
+
+test("disabled review integration preserves previous behavior",async()=>{
+  const f=await reviewedFixture();
+
+  const result=await f.assess({
+    useLandlordReviews:false
+  });
+
+  expect(result.issues[0].classification)
+    .toBe("undocumented-appointment-purpose");
+});
+
+test("non-tour decision cannot hide provider cancellation discrepancy",async()=>{
+  const f=await reviewedFixture(
+    "other-appointment"
+  );
+
+  await f.store.create(
+    "bookings",f.id,{
+      id:f.id,
+      provider:"calendly",
+      providerInviteeId:f.entry.invitee.uri,
+      propertyId:"virginia",
+      engagementId:f.lead.engagementId,
+      status:"scheduled"
+    }
+  );
+
+  f.entry.invitee.status="canceled";
+
+  const result=await f.assess();
+
+  expect(result.issues[0].classification)
+    .toBe("missed-provider-cancellation");
+});
+
+test("review-aware discovery does not import bookings",async()=>{
+  const f=await reviewedFixture();
+
+  await f.assess();
+
+  expect(await f.store.list("bookings"))
+    .toEqual([]);
+
+  expect((await f.crm.history(
+    f.lead.engagementId
+  )).stage).toBe("TOUR_OFFERED");
+});

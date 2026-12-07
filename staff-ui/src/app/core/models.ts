@@ -181,6 +181,62 @@ export interface AssociationInspection {
   requestedAt?: string;
 }
 
+export interface OperationalAction {
+  id: string;
+  kind: string;
+  engagementId: string | null;
+  propertyId: string | null;
+  prospectName: string | null;
+  title: string;
+  priority: 'overdue' | 'today' | 'normal';
+  dueAt: string | null;
+  bookingId: string | null;
+  source: 'crm-task' | 'crm-stage' | 'appointment-workspace';
+}
+
+export interface OperationalProcessing {
+  id: string;
+  kind: string;
+  engagementId: string | null;
+  propertyId: string | null;
+  prospectName: string | null;
+  bookingId: string;
+  title: string;
+  requestedAt: string | null;
+  waitingMinutes: number | null;
+}
+
+export interface OperationalAlert {
+  id: string;
+  severity: 'warning' | 'urgent';
+  title: string;
+  description: string;
+  bookingId: string | null;
+  propertyId: string | null;
+}
+
+export interface OperationalBriefing {
+  asOf: string;
+  localDate: string;
+  timeZone: string;
+  appointmentCoverage: 'complete' | 'stale' | 'unavailable';
+  appointmentObservedAt: string | null;
+  counts: {
+    activeProspects: number;
+    appointmentsToday: number | null;
+    manualAppointmentsToday: number;
+    actionItems: number;
+    overdue: number;
+    today: number;
+    processing: number;
+    alerts: number;
+  };
+  actions: OperationalAction[];
+  processing: OperationalProcessing[];
+  alerts: OperationalAlert[];
+  automatedDelivery: false;
+}
+
 export interface Dashboard {
   workspace: string;
   pipeline: Prospect[];
@@ -194,6 +250,7 @@ export interface Dashboard {
   appointmentWorkspace?: AppointmentWorkspace | null;
   appointmentActionsEnabled?: boolean;
   associationActionsEnabled?: boolean;
+  operationalBriefing?: OperationalBriefing | null;
 
   fullContactEditEnabled?: boolean;
   manualToursEnabled?: boolean;

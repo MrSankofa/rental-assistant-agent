@@ -111,6 +111,59 @@ export class Pipeline {
     () => this.store.dashboard()?.appointmentWorkspace
   );
 
+  readonly operationalBriefing = computed(
+    () => this.store.dashboard()?.operationalBriefing
+  );
+
+  readonly briefingLimit=signal(5);
+
+  readonly briefingAlerts=computed(()=>
+    (this.operationalBriefing()?.alerts ?? [])
+      .filter(a=>
+        !a.propertyId ||
+        !this.property() ||
+        a.propertyId===this.property()
+      )
+  );
+
+
+  readonly briefingActions=computed(()=>
+    (this.operationalBriefing()?.actions ?? [])
+      .filter(a=>
+        !this.property() ||
+        a.propertyId===this.property()
+      )
+  );
+
+  readonly briefingProcessing=computed(()=>
+    (this.operationalBriefing()?.processing ?? [])
+      .filter(a=>
+        !this.property() ||
+        a.propertyId===this.property()
+      )
+  );
+
+  openBriefingAppointment(
+    bookingId: string,
+    propertyId: string | null
+  ): void {
+    if(propertyId){
+      this.property.set(propertyId);
+    }
+
+    this.setAppointmentTab('review');
+
+    const index=this.filteredAppointments()
+      .findIndex(a=>a.bookingId===bookingId);
+
+    if(index>=0){
+      this.appointmentLimit.set(
+        Math.max(5,index+1)
+      );
+    }
+  }
+
+
   readonly appointmentTab =
     signal<AppointmentTab>('upcoming');
 

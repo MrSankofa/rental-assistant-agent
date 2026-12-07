@@ -152,3 +152,41 @@ test("authorized commands do not enable automatic recovery",()=>{
   expect(result.applyRecovery)
     .toBe(false);
 });
+
+test("review-aware reconciliation disabled by default",()=>{
+  expect(validate(env()).landlordReviewsEnabled)
+    .toBe(false);
+});
+
+test("production landlord review integration requires separate authorization",()=>{
+  const e=env();
+
+  e.PHASE28_RECONCILIATION_REVIEWS_ENABLED="true";
+
+  expect(()=>validate(e)).toThrow();
+});
+
+test("review-aware reconciliation requires provider snapshot",()=>{
+  const e=env();
+
+  e.PHASE28_RECONCILIATION_REVIEWS_ENABLED="true";
+  e.PHASE28_RECONCILIATION_REVIEWS_LIVE_ENABLED="true";
+  e.PHASE28_CALENDLY_SNAPSHOT_ENABLED="false";
+
+  expect(()=>validate(e)).toThrow();
+});
+
+test("authorized review-aware reconciliation does not enable automatic recovery",()=>{
+  const e=env();
+
+  e.PHASE28_RECONCILIATION_REVIEWS_ENABLED="true";
+  e.PHASE28_RECONCILIATION_REVIEWS_LIVE_ENABLED="true";
+
+  const result=validate(e);
+
+  expect(result.landlordReviewsEnabled)
+    .toBe(true);
+
+  expect(result.applyRecovery)
+    .toBe(false);
+});

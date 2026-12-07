@@ -44,6 +44,226 @@
 
   <div class="pipeline-main">
 
+    @if (operationalBriefing(); as briefing) {
+      <section class="calendly-reconciliation"
+               aria-label="Landlord operational briefing">
+
+        <div class="reconciliation-heading">
+          <strong>Rental operations briefing</strong>
+          <small>
+            Updated {{ formatDetroitTime(briefing.asOf) }}
+          </small>
+        </div>
+
+        <div class="reconciliation-counts">
+          <div>
+            <strong>
+              {{ briefing.counts.appointmentsToday ?? 'Unknown' }}
+            </strong>
+            <small>Remaining appointments today</small>
+          </div>
+
+          <div>
+            <strong>{{ briefing.counts.actionItems }}</strong>
+            <small>Landlord action items</small>
+          </div>
+
+          <div>
+            <strong>{{ briefing.counts.overdue }}</strong>
+            <small>Overdue</small>
+          </div>
+
+          <div>
+            <strong>{{ briefing.counts.processing }}</strong>
+            <small>Pending verification</small>
+          </div>
+        </div>
+
+        @if (briefing.appointmentCoverage !== 'complete') {
+          <p role="status" class="reconciliation-warning">
+            Calendly coverage is incomplete.
+            Staff-recorded appointments today:
+            {{ briefing.counts.manualAppointmentsToday }}.
+            Confirm the external schedule before relying
+            on appointment totals.
+          </p>
+        }
+
+        @if (briefingAlerts().length) {
+          <section aria-label="Operational alerts"
+                   class="reconciliation-issues">
+
+            <strong>Operational alerts</strong>
+
+            @for (alert of briefingAlerts();
+                  track alert.id) {
+
+              <div class="reconciliation-issue"
+                   role="status">
+
+                <div>
+                  <strong>
+                    {{ alert.severity === 'urgent'
+                      ? 'Attention required: '
+                      : 'Notice: ' }}
+                    {{ alert.title }}
+                  </strong>
+
+                  <small>{{ alert.description }}</small>
+
+                  @if (alert.propertyId) {
+                    <small>
+                      {{ propertyLabel(alert.propertyId) }}
+                    </small>
+                  }
+                </div>
+
+                @if (alert.bookingId) {
+                  <button type="button"
+                          (click)="openBriefingAppointment(
+                            alert.bookingId,alert.propertyId
+                          )">
+                    View appointment
+                  </button>
+                }
+
+              </div>
+            }
+          </section>
+        }
+
+        <div class="reconciliation-heading"
+             style="margin-top:14px;">
+          <strong>Your priorities</strong>
+        </div>
+
+        <div class="reconciliation-issues">
+          @for (action of
+            briefingActions().slice(0,briefingLimit());
+            track action.id) {
+
+            <div class="reconciliation-issue">
+              <div>
+                <strong>{{ action.title }}</strong>
+
+                <small>
+                  {{ action.priority === 'overdue'
+                    ? 'Overdue'
+                    : action.priority === 'today'
+                      ? 'Today'
+                      : 'Review when available' }}
+                </small>
+
+                <small>
+                  {{ action.prospectName || 'Rental appointment' }}
+                  @if (action.propertyId) {
+                    · {{ propertyLabel(action.propertyId) }}
+                  }
+                </small>
+
+                @if (action.dueAt) {
+                  <small>
+                    {{ action.source === 'appointment-workspace'
+                      ? 'Appointment:'
+                      : 'Due:' }}
+                    {{ formatDetroitTime(action.dueAt) }}
+                  </small>
+                }
+
+                @if (action.source === 'crm-stage') {
+                  <small>Suggested next-step review</small>
+                }
+              </div>
+
+              @if (action.bookingId) {
+                <button type="button"
+                        (click)="openBriefingAppointment(
+                          action.bookingId,action.propertyId
+                        )">
+                  Review appointment
+                </button>
+              }
+
+              @if (canOpenIssue(action.engagementId)) {
+                <button type="button"
+                        (click)="openIssue(action.engagementId)">
+                  View prospect
+                </button>
+              }
+            </div>
+
+          } @empty {
+            <p>
+              No landlord action items identified
+              for the selected property.
+            </p>
+          }
+        </div>
+
+        @if (briefingActions().length > briefingLimit()) {
+          <button type="button"
+                  (click)="briefingLimit.set(briefingLimit()+5)">
+            Show more priorities
+          </button>
+        }
+
+        @if (briefingProcessing().length) {
+          <div class="reconciliation-heading"
+               style="margin-top:14px;">
+            <strong>System processing</strong>
+          </div>
+
+          <div class="reconciliation-issues">
+            @for (item of briefingProcessing(); track item.id) {
+              <div class="reconciliation-issue">
+                <div>
+                  <strong>{{ item.title }}</strong>
+                  <small>
+                    {{ item.prospectName || 'Rental appointment' }}
+                    @if (item.propertyId) {
+                      · {{ propertyLabel(item.propertyId) }}
+                    }
+                  </small>
+
+                  @if (item.requestedAt) {
+                    <small>
+                      Approved {{ formatDetroitTime(item.requestedAt) }}
+                    </small>
+                  }
+
+                  @if (item.waitingMinutes != null) {
+                    <small>
+                      Waiting approximately
+                      {{ item.waitingMinutes }} minutes
+                    </small>
+                  }
+
+                  <small>
+                    Awaiting successful worker verification.
+                    No completed association is implied.
+                  </small>
+                </div>
+
+                <button type="button"
+                        (click)="openBriefingAppointment(
+                          item.bookingId,item.propertyId
+                        )">
+                  View request
+                </button>
+              </div>
+            }
+          </div>
+        }
+
+        <small>
+          Totals cover all properties.
+          Priorities follow the selected property filter.
+          Suggested reviews are derived from current CRM records,
+          not automatically executed decisions.
+        </small>
+      </section>
+    }
+
     <section class="metric-grid" aria-label="Pipeline metrics">
       @for (metric of metrics(); track metric.label) {
         <article class="metric-card"

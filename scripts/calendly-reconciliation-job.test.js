@@ -232,3 +232,89 @@ test("discovery can run without authorizing CRM writes",()=>{
     persistExceptions:false
   });
 });
+
+test("scheduled worker publishes inventory and passes review authorization",async()=>{
+  const {
+    MemoryStore
+  }=require("../src/crm/storage");
+
+  const {
+    COLLECTION,
+    SNAPSHOT_ID
+  }=require("../src/crm/calendlyAppointmentSnapshot");
+
+  const store=new MemoryStore();
+
+  const now=new Date(
+    "2026-12-06T23:00:00Z"
+  );
+
+  const env={
+    ...fixture(),
+    PHASE27_CALENDLY_JOB_MODE:"observe",
+    PHASE27_CALENDLY_EXCEPTIONS_ENABLED:"true",
+    PHASE27_CALENDLY_DISCOVERY_ENABLED:"true",
+    PHASE28_CALENDLY_SNAPSHOT_ENABLED:"true",
+    PHASE28_RECONCILIATION_REVIEWS_ENABLED:"true",
+    CALENDLY_API_TOKEN:"fictional-provider-token"
+  };
+
+  const inventory={
+    complete:true,
+    from:"2026-11-22T23:00:00Z",
+    through:"2027-01-05T23:00:00Z",
+    appointments:[]
+  };
+
+  const assessDiscovery=jest.fn(
+    async()=>({
+      inspected:0,
+      excluded:0,
+      from:inventory.from,
+      through:inventory.through,
+      issues:[],
+      landlordReviewsApplied:0
+    })
+  );
+
+  const log=jest.fn();
+
+  const result=await run({
+    env,
+    now,
+    log,
+    makeCrm:scope=>({scope,store}),
+    makeInventory:()=>({
+      discover:async()=>inventory
+    }),
+    assessDiscovery,
+    reconcile:async()=>({
+      runId:"fictional-integrated-worker-run",
+      failures:0,
+      retryRequired:0,
+      exceptionsObserved:0,
+      exceptionsCreated:0,
+      exceptionsReopened:0
+    })
+  });
+
+  expect(
+    assessDiscovery.mock.calls[0][2]
+  ).toMatchObject({
+    useLandlordReviews:true,
+    runId:"fictional-integrated-worker-run"
+  });
+
+  expect(result.snapshot.published)
+    .toBe(true);
+
+  expect((await store.get(
+    COLLECTION,SNAPSHOT_ID
+  )).value.appointments).toEqual([]);
+
+  expect(result.deliveryEnabled)
+    .toBe(false);
+
+  expect(JSON.stringify(log.mock.calls))
+    .not.toContain("fictional-provider-token");
+});

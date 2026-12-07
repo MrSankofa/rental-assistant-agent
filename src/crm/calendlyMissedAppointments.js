@@ -12,6 +12,16 @@ const {
   verifyApprovedCalendlyOwnership
 }=require("./calendlyOwnership");
 
+const {
+  projectProviderInventory
+}=require("./calendlyAppointmentSnapshot");
+
+const {
+  COLLECTION:REVIEW_COLLECTION,
+  reviewId,
+  applicableReview
+}=require("./appointmentReviews");
+
 const INVITEE=
   /^https:\/\/api\.calendly\.com\/scheduled_events\/[A-Za-z0-9-]+\/invitees\/[A-Za-z0-9-]+$/;
 
@@ -34,7 +44,10 @@ function verifiedTourPurpose(invitee){
 
 async function assessMissedAppointments(
   crm,inventory,{
-    loadCandidates=makeCalendlyCandidateLookup(crm)
+    loadCandidates=makeCalendlyCandidateLookup(crm),
+    useLandlordReviews=false,
+    now=new Date(),
+    runId
   }={}
 ){
   if(!["rental-staging","rental-live"]
@@ -44,6 +57,37 @@ async function assessMissedAppointments(
      inventory.appointments.length>1000){
     throw Error("Complete provider inventory required");
   }
+
+  const reviewedAppointments=new Map();
+
+  if(useLandlordReviews){
+
+    const projection=projectProviderInventory(
+      crm,inventory,{now,runId}
+    );
+
+    for(const appointment of projection.appointments){
+
+      const row=await crm.store.get(
+        REVIEW_COLLECTION,
+        reviewId(
+          crm.scope,appointment.bookingId
+        )
+      );
+
+      const review=applicableReview(
+        row?.value,appointment,crm.scope
+      );
+
+      if(review){
+        reviewedAppointments.set(
+          appointment.bookingId,review
+        );
+      }
+    }
+  }
+
+  let landlordReviewsApplied=0;
 
   const issues=[];
   const seen=new Set();
@@ -160,7 +204,19 @@ async function assessMissedAppointments(
       continue;
     }
 
-    if(!verifiedTourPurpose(invitee)){
+    const review=reviewedAppointments.get(id);
+
+    // Only apply the decision after verifying
+    // provider ownership, status and the absence
+    // of an existing booking conflict.
+    if(review?.purpose==="other-appointment"){
+      landlordReviewsApplied++;
+      continue;
+    }
+
+    if(review?.purpose==="property-tour"){
+      landlordReviewsApplied++;
+    }else if(!verifiedTourPurpose(invitee)){
       issue("undocumented-appointment-purpose");
       continue;
     }
@@ -247,6 +303,7 @@ async function assessMissedAppointments(
     from:inventory.from || null,
     through:inventory.through || null,
     issues,
+    landlordReviewsApplied,
     automaticImport:false,
     deliveryEnabled:false
   };

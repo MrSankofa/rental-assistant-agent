@@ -76,6 +76,12 @@ const {
   associationActionsEnabled
 }=require("./src/crm/appointmentActionPolicy");
 
+const {
+  operationalBriefingEnabled,
+  buildOperationalBriefing
+}=require("./src/crm/landlordOperationalBriefing");
+
+
 
 
 const { stagingIntakeEnabled, requireStagingOrigin, validateFictionalIntake } = require("./src/crm/stagingIntake");
@@ -409,6 +415,19 @@ const server = http.createServer(async (req, res) => {
           associationActionsEnabled(
             crm,process.env
           );
+
+        dashboard.operationalBriefing=null;
+
+        if(operationalBriefingEnabled(crm,process.env)){
+          try{
+            dashboard.operationalBriefing=
+              buildOperationalBriefing(dashboard);
+          }catch(_){
+            // A briefing failure must not disable the CRM.
+            dashboard.operationalBriefing=null;
+          }
+        }
+
 
 
         dashboard.manualToursEnabled =
