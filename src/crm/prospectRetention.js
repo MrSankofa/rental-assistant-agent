@@ -2,6 +2,8 @@
 
 const RETENTION_FIELD="retentionExpiresAt";
 
+const PENDING_AUTH_FIELD="pendingAuthExpiresAt";
+
 const DAY_MS=24*60*60*1000;
 
 const EXPIRING_COLLECTIONS=Object.freeze([
@@ -125,28 +127,56 @@ function retentionFields(collection,value){
     collection,value
   );
 
-  return timestamp===null
-    ?{}
-    :{
-        [RETENTION_FIELD]:{
-          timestampValue:timestamp
-        }
-      };
+  if(timestamp===null){
+    return {};
+  }
+
+  const fields={
+    [RETENTION_FIELD]:{
+      timestampValue:timestamp
+    }
+  };
+
+  if(collection==="prospect-auth-requests" &&
+     value.status==="pending"){
+
+    fields[PENDING_AUTH_FIELD]={
+      timestampValue:value.expiresAt
+    };
+
+  }
+
+  return fields;
+}
+
+function retentionMetadataMask(collection){
+
+  if(!retentionManaged(collection)){
+    return [];
+  }
+
+  return collection==="prospect-auth-requests"
+    ?[RETENTION_FIELD,PENDING_AUTH_FIELD]
+    :[RETENTION_FIELD];
+
 }
 
 function retentionUpdateMask(collection){
 
-  return retentionManaged(collection)
-    ?["payload",RETENTION_FIELD]
-    :["payload"];
+  return [
+    "payload",
+    ...retentionMetadataMask(collection)
+  ];
 
 }
 
 module.exports={
   RETENTION_FIELD,
+  PENDING_AUTH_FIELD,
   EXPIRING_COLLECTIONS,
   retentionManaged,
   retentionTimestamp,
   retentionFields,
-  retentionUpdateMask
+  retentionUpdateMask,
+  retentionMetadataMask
 };

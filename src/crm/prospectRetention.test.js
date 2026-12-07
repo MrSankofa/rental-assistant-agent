@@ -161,3 +161,43 @@ test.each([
   )).toThrow();
 
 });
+
+test("pending requests expose a native cleanup deadline",()=>{
+
+  expect(retentionFields(
+    "prospect-auth-requests",request
+  )).toEqual({
+    retentionExpiresAt:{
+      timestampValue:expiresAt
+    },
+    pendingAuthExpiresAt:{
+      timestampValue:expiresAt
+    }
+  });
+
+});
+
+test("processed request removes pending cleanup field",()=>{
+
+  expect(retentionFields(
+    "prospect-auth-requests",{
+      status:"processed",
+      createdAt,
+      expiresAt,
+      deleteAfter
+    }
+  )).toEqual({
+    retentionExpiresAt:{
+      timestampValue:deleteAfter
+    }
+  });
+
+  expect(retentionUpdateMask(
+    "prospect-auth-requests"
+  )).toEqual([
+    "payload",
+    "retentionExpiresAt",
+    "pendingAuthExpiresAt"
+  ]);
+
+});
