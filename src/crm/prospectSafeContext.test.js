@@ -45,3 +45,17 @@ test("preserves server-verified engagement association",()=>{
   expect(safeProspectContext(fixture).engagementId)
     .toBe(fixture.engagementId);
 });
+
+test("every canonical rental stage has safe guidance",()=>{
+  const {RENTAL_STAGES}=require("./workflows");
+
+  for(const stage of RENTAL_STAGES){
+    const result=safeProspectContext({
+      ...fixture,stage
+    });
+
+    expect(result.stage).toBe(stage);
+    expect(result.nextAction.length)
+      .toBeGreaterThan(10);
+  }
+});

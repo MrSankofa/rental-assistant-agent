@@ -196,6 +196,59 @@ async function getProspectContext(store, rawSession, { clock = Date.now } = {}) 
     engagementId
   };
 }
+// Internal-only snapshot for guarded authenticated writes.
+// Never send these raw records to the browser or AI model.
+async function getProspectAuthorizationRows(
+  store,rawSession,{clock=Date.now}={}
+){
+  const context=await getProspectContext(
+    store,rawSession,{clock}
+  );
+
+  const id="ps_"+digest(rawSession);
+
+  const sessionRow=await store.get(
+    "prospectsessions",id
+  );
+
+  if(!sessionRow ||
+     sessionRow.value.id!==id ||
+     sessionRow.value.engagementId!==context.engagementId ||
+     sessionRow.value.revokedAt ||
+     !Number.isFinite(Date.parse(sessionRow.value.expiresAt)) ||
+     Date.parse(sessionRow.value.expiresAt)<=nowMs(clock)){
+    throw fail(401,"Session unavailable");
+  }
+
+  const [contactRow,engagementRow]=await Promise.all([
+    store.get("contacts",sessionRow.value.contactId),
+    store.get("engagements",sessionRow.value.engagementId)
+  ]);
+
+  if(!contactRow || !engagementRow ||
+     contactRow.value.id!==sessionRow.value.contactId ||
+     engagementRow.value.id!==sessionRow.value.engagementId ||
+     engagementRow.value.contactId!==contactRow.value.id ||
+     engagementRow.value.domain!=="rental" ||
+     engagementRow.value.targetId!==context.propertyId ||
+     engagementRow.value.stage!==context.stage ||
+     contactRow.value.archivedAt ||
+     engagementRow.value.archivedAt ||
+     engagementRow.value.supersededBy ||
+     (sessionRow.value.identityEpoch || null)!==
+       (contactRow.value.identityEpoch || null) ||
+     (sessionRow.value.sessionEpoch || null)!==
+       (engagementRow.value.sessionEpoch || null)){
+    throw fail(403,"Session unavailable");
+  }
+
+  return {
+    sessionRow,
+    contactRow,
+    engagementRow
+  };
+}
+
 async function revokeSession(store, rawSession, { clock = Date.now } = {}) {
   if (!isToken(rawSession)) throw fail(401, "Session required");
   const id = "ps_" + digest(rawSession);
@@ -211,4 +264,5 @@ async function revokeSession(store, rawSession, { clock = Date.now } = {}) {
   return true;
 }
 module.exports = { issueReturnLink, exchangeReturnLink, getProspectContext,
+  getProspectAuthorizationRows,
   revokeSession, LINK_TTL_MS, SESSION_TTL_MS };

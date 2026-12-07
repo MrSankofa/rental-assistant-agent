@@ -160,7 +160,15 @@ function extractAnswer(response) {
     .join("\n");
 }
 
-function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAvailable = false, verifiedProspect = null, currentInventory = null } = {}) {
+const {
+  intelligenceInstructions
+}=require("./prospectIntelligence");
+
+function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAvailable = false, verifiedProspect = null, currentInventory = null,
+  intelligenceEnabled = false,
+  prospectMemory = {},
+  operationalContext = null
+} = {}) {
   let instructions = `
     You are a professional rental property assistant.
     Today's date is ${new Date().toISOString().slice(0, 10)}.
@@ -408,6 +416,14 @@ function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAva
     });
   }
 
+  if(intelligenceEnabled && verifiedProspect){
+    instructions+=intelligenceInstructions({
+      verifiedProspect,
+      prospectMemory,
+      operationalContext
+    });
+  }
+
   return instructions;
 }
 
@@ -432,12 +448,20 @@ function explicitTourProperty(question) {
   return dearborn ? "ziegler" : "virginia";
 }
 
-async function askAI(question, previousResponseId = null, { followUpFormAvailable = false, guidedShowingFormAvailable = false, verifiedProspect = null, priorTurns = [], currentInventory = null } = {}) {
+async function askAI(question, previousResponseId = null, { followUpFormAvailable = false, guidedShowingFormAvailable = false, verifiedProspect = null, priorTurns = [],
+  currentInventory = null,
+  intelligenceEnabled = false,
+  prospectMemory = {},
+  operationalContext = null
+} = {}) {
   const instructions = buildInstructions({
     followUpFormAvailable,
     guidedShowingFormAvailable,
     verifiedProspect,
-    currentInventory
+    currentInventory,
+    intelligenceEnabled,
+    prospectMemory,
+    operationalContext
   });
 
   const initialPayload = {

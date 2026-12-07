@@ -3,6 +3,23 @@
 // These instructions are public-safe descriptions,
 // not arbitrary landlord notes or CRM task content.
 const GUIDANCE=Object.freeze({
+  INQUIRY_NEW:
+    "Ask about the rental property and available next steps.",
+  UNDER_LANDLORD_REVIEW:
+    "Your application is being reviewed by the rental team.",
+  RENTREDI_ONBOARDING:
+    "Review the onboarding instructions provided by the rental team.",
+  LEASE_SIGNING_SCHEDULED:
+    "Review the confirmed lease signing arrangements.",
+  DISCLOSURES_READY_AND_DELIVERED:
+    "Review the rental disclosures provided by the rental team.",
+  MOVE_IN_FUNDS_VERIFIED:
+    "Confirm remaining move-in arrangements with the rental team.",
+  KEYS_RELEASED:
+    "Review the property access and move-in instructions.",
+  MOVE_IN_CHECKLIST_PENDING:
+    "Complete the move-in checklist with the rental team.",
+
   CONTACT_CAPTURED:
     "Continue discussing your rental inquiry.",
   TOUR_OFFERED:

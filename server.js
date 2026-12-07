@@ -22,7 +22,19 @@ const inventoryRoutes =
 const liveInventory =
   require("./src/agent/liveRentalInventory");
 const { handleProspectSession, parseSessionCookie, hasSessionCookie, authorizedOrigin } = require("./src/http/prospectSessionRoutes");
-const { getProspectContext } = require("./src/crm/prospectIdentity");
+const {
+  getProspectContext,
+  getProspectAuthorizationRows
+}=require("./src/crm/prospectIdentity");
+
+const {
+  loadProspectMemory
+}=require("./src/crm/prospectMemory");
+
+const {
+  loadProspectOperationalContext
+}=require("./src/crm/prospectOperationalContext");
+
 const {safeProspectContext} =
   require("./src/crm/prospectSafeContext");
 
@@ -774,6 +786,34 @@ const server = http.createServer(async (req, res) => {
       let verifiedProspect = null;
       let verifiedEngagementRow = null;
       let history = null;
+      let authorizationRows = null;
+      let loadedMemory = null;
+      let operationalContext = null;
+
+      const intelligenceEnabled =
+        process.env.PHASE28_AGENT_INTELLIGENCE_ENABLED==="true" &&
+        process.env.PHASE28_SAFE_PROSPECT_CONTEXT_ENABLED==="true" &&
+        process.env.PROSPECT_SESSION_ENABLED==="true" &&
+        (
+          (
+            process.env.K_SERVICE==="rental-assistant-staging" &&
+            crm?.scope==="rental-staging" &&
+            crm.store.databaseId==="rental-email-staging"
+          ) ||
+          (
+            process.env.K_SERVICE==="rental-assistant-live-candidate" &&
+            crm?.scope==="rental-live" &&
+            crm.store.databaseId==="rental-leads-prod" &&
+            process.env.PHASE28_AGENT_INTELLIGENCE_LIVE_ENABLED==="true"
+          )
+        ) &&
+        process.env.CRM_BACKEND==="firestore" &&
+        process.env.GOOGLE_CLOUD_PROJECT==="altruistic-platform" &&
+        process.env.CRM_SCOPE===crm?.scope &&
+        process.env.CRM_DATABASE===crm?.store?.databaseId &&
+        process.env.CRM_STAFF_ENABLED!=="true" &&
+        process.env.CRM_REAL_STAFF_ENABLED!=="true" &&
+        !process.env.FIRESTORE_EMULATOR_HOST;
       if (crm && process.env.PROSPECT_SESSION_ENABLED === "true" &&
           hasSessionCookie(req.headers.cookie,process.env)) {
         if (!authorizedOrigin(req.headers,process.env.PUBLIC_ORIGIN,process.env)) {
@@ -801,6 +841,33 @@ const server = http.createServer(async (req, res) => {
           );
 
           history = await loadConversation(crm.store,verifiedProspect.engagementId);
+
+          if(intelligenceEnabled){
+            authorizationRows=
+              await getProspectAuthorizationRows(
+                crm.store,sessionToken
+              );
+
+            if(authorizationRows.engagementRow.version!==
+               verifiedEngagementRow.version){
+              sendJson(res,409,{
+                error:"Your rental status changed. Please try again."
+              });
+              return;
+            }
+
+            loadedMemory=await loadProspectMemory(
+              crm.store,
+              verifiedEngagementRow.value
+            );
+
+            operationalContext=
+              await loadProspectOperationalContext(
+                crm.store,
+                verifiedEngagementRow.value
+              );
+
+          }
         } catch (error) {
           sendJson(res,error.status === 403 ? 403 : 401,
             {error:"Session unavailable"});return;
@@ -823,7 +890,17 @@ const server = http.createServer(async (req, res) => {
               ?safeProspectContext(verifiedProspect)
               :verifiedProspect,
           priorTurns:history?.turns || [],
-          currentInventory }
+          currentInventory,
+          intelligenceEnabled:Boolean(
+            intelligenceEnabled && verifiedProspect
+          ),
+          prospectMemory:loadedMemory?.facts || {},
+          operationalContext:operationalContext
+            ?{
+              appointment:
+                operationalContext.appointment
+            }
+            :null }
       );
 
       if (verifiedProspect) {
@@ -832,7 +909,10 @@ const server = http.createServer(async (req, res) => {
             {role:"user",content:data.message.trim()},
             {role:"assistant",content:result.answer}
           ],{
-            engagementRow:verifiedEngagementRow
+            engagementRow:verifiedEngagementRow,
+            loadedMemory,
+            authorizationRows,
+            bookingRow:operationalContext?.bookingRow || null
           });
         // Do not return a provider response ID for an authenticated session.
         sendJson(res,200,{answer:result.answer,propertyId:verifiedProspect.propertyId});
