@@ -61,8 +61,141 @@ function validLimit(value,max){
   return value;
 }
 
+
+// Support explicit timezone-qualified historical
+// timestamps without changing modern write validation.
+function normalizeLegacyTimestamp(value){
+
+  if(typeof value!=="string"){
+    return null;
+  }
+
+  const match=value.match(
+    /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/
+  );
+
+  if(!match){
+    return null;
+  }
+
+  const [,calendar,fraction="",zone]=match;
+
+  // Validate the calendar before applying its offset.
+  const local=calendar+".000Z";
+
+  const localMs=Date.parse(local);
+
+  if(!Number.isFinite(localMs) ||
+     new Date(localMs).toISOString()!==local){
+    return null;
+  }
+
+  let offsetMinutes=0;
+
+  if(zone!=="Z"){
+
+    const hours=Number(zone.slice(1,3));
+    const minutes=Number(zone.slice(4,6));
+
+    if(hours>23 || minutes>59){
+      return null;
+    }
+
+    offsetMinutes=
+      (hours*60+minutes)*
+      (zone[0]==="-"?-1:1);
+
+  }
+
+  const nanos=Number(
+    fraction.padEnd(9,"0")
+  );
+
+  const milliseconds=Math.ceil(
+    nanos/1000000
+  );
+
+  const instant=
+    localMs-offsetMinutes*60000+
+    milliseconds;
+
+  const parsed=Date.parse(value);
+
+  if(!Number.isFinite(parsed) ||
+     !Number.isFinite(instant) ||
+     instant<parsed ||
+     instant-parsed>1){
+    return null;
+  }
+
+  const normalized=new Date(
+    instant
+  ).toISOString();
+
+  if(!/^\d{4}-/.test(normalized)){
+    return null;
+  }
+
+  return normalized;
+
+}
+
+function migrationRetentionFields(
+  collection,value,now
+){
+
+  try{
+
+    return retentionFields(
+      collection,value
+    );
+
+  }catch(error){
+
+    if(collection!=="returnlinks" ||
+       Object.hasOwn(value,"identityEpoch") ||
+       Object.hasOwn(value,"sessionEpoch") ||
+       !/^c_[a-f0-9]{40}$/.test(
+         value.contactId || ""
+       ) ||
+       !/^e_[a-f0-9]{40}$/.test(
+         value.engagementId || ""
+       )){
+
+      throw error;
+
+    }
+
+    const expires=normalizeLegacyTimestamp(
+      value.expiresAt
+    );
+
+    const consumed=normalizeLegacyTimestamp(
+      value.consumedAt
+    );
+
+    if(!expires ||
+       !consumed ||
+       Date.parse(expires)>now ||
+       Date.parse(consumed)>now){
+
+      throw error;
+
+    }
+
+    return retentionFields(
+      collection,{
+        ...value,
+        expiresAt:expires
+      }
+    );
+
+  }
+
+}
+
 function inspectDocument(
-  store,scope,collection,doc
+  store,scope,collection,doc,now
 ){
 
   authorize(store,scope);
@@ -120,8 +253,8 @@ function inspectDocument(
 
   }
 
-  const expectedFields=retentionFields(
-    collection,value
+  const expectedFields=migrationRetentionFields(
+    collection,value,now
   );
 
   return {
@@ -241,7 +374,7 @@ async function maintainDocument(
   try{
 
     row=inspectDocument(
-      store,scope,collection,doc
+      store,scope,collection,doc,now
     );
 
   }catch(_){

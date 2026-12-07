@@ -443,3 +443,147 @@ test("cleanup is bounded and dry-run by default",async()=>{
   expect(store.request).toHaveBeenCalledTimes(1);
 
 });
+
+const legacyLinkId="rl_"+"c".repeat(64);
+
+function legacyLink(overrides={}){
+
+  return {
+    id:legacyLinkId,
+    contactId:"c_"+"d".repeat(40),
+    engagementId:"e_"+"e".repeat(40),
+    createdAt:"2026-12-05T14:00:00Z",
+    consumedAt:"2026-12-05T14:10:00Z",
+    expiresAt:"2026-12-06T14:00:00Z",
+    ...overrides
+  };
+
+}
+
+test.each([
+  [
+    "2026-12-06T14:00:00Z",
+    "2026-12-06T14:00:00.000Z"
+  ],
+  [
+    "2026-12-06T14:00:00.123456+00:00",
+    "2026-12-06T14:00:00.124Z"
+  ],
+  [
+    "2026-12-06T09:00:00-05:00",
+    "2026-12-06T14:00:00.000Z"
+  ],
+  [
+    "2026-12-06T15:00:00+01:00",
+    "2026-12-06T14:00:00.000Z"
+  ],
+  [
+    "2026-12-06T14:00:00.999999Z",
+    "2026-12-06T14:00:01.000Z"
+  ],
+  [
+    "2026-12-06T14:00:00.123000+00:00",
+    "2026-12-06T14:00:00.123Z"
+  ]
+])("migrates explicit historical timestamp %s",async(
+  original,expected
+)=>{
+
+  const store=fixture();
+
+  const value=legacyLink({
+    expiresAt:original
+  });
+
+  store.request
+    .mockResolvedValueOnce({
+      documents:[document(
+        store,"returnlinks",legacyLinkId,value
+      )]
+    })
+    .mockResolvedValueOnce({});
+
+  const result=await migrateRetentionPage(
+    store,scope,{
+      collection:"returnlinks",
+      apply:true,
+      now
+    }
+  );
+
+  expect(result.metadataUpdated).toBe(1);
+
+  const [method,url,body]=
+    store.request.mock.calls[1];
+
+  expect(method).toBe("PATCH");
+
+  expect(body.fields).toEqual({
+    retentionExpiresAt:{
+      timestampValue:expected
+    }
+  });
+
+  expect(body.fields)
+    .not.toHaveProperty("payload");
+
+  expect(new URL(url).searchParams.get(
+    "currentDocument.updateTime"
+  )).toBe(version);
+
+});
+
+test.each([
+  {expiresAt:"2026-12-06T14:00:00"},
+  {expiresAt:"2026-02-30T14:00:00Z"},
+  {expiresAt:"2026-12-06T14:00:00+24:00"},
+  {expiresAt:"2026-12-06T14:00:00+00:60"},
+  {expiresAt:"12/06/2026"},
+  {expiresAt:"2027-01-01T00:00:00Z"},
+  {consumedAt:null},
+  {consumedAt:"invalid"},
+  {identityEpoch:null},
+  {sessionEpoch:null},
+  {contactId:"invalid"},
+  {engagementId:"invalid"}
+])("rejects unsupported legacy record %j",async overrides=>{
+
+  const store=fixture();
+
+  store.request.mockResolvedValueOnce({
+    documents:[document(
+      store,
+      "returnlinks",
+      legacyLinkId,
+      legacyLink(overrides)
+    )]
+  });
+
+  const result=await migrateRetentionPage(
+    store,scope,{
+      collection:"returnlinks",
+      apply:true,
+      now
+    }
+  );
+
+  expect(result.invalid).toBe(1);
+
+  expect(store.request)
+    .toHaveBeenCalledTimes(1);
+
+});
+
+test("modern storage validation remains strict",()=>{
+
+  const {
+    retentionTimestamp
+  }=require("./prospectRetention");
+
+  expect(()=>retentionTimestamp(
+    "returnlinks",legacyLink({
+      expiresAt:"2026-12-06T14:00:00.123456+00:00"
+    })
+  )).toThrow();
+
+});
