@@ -7,6 +7,10 @@ const {
 }=require("./storage");
 
 const {
+  loadRecoveryReview
+}=require("./appointmentRecoveryReview");
+
+const {
   bookingId
 }=require("./calendlyBookings");
 
@@ -369,8 +373,27 @@ async function recoverVerifiedBooking(
     ]))
     .digest("hex").slice(0,40);
 
+  // Do not restore a scheduled rental tour against
+  // an incompatible landlord review. Verified
+  // cancellations remain independently recoverable.
+  const reviewProtection=
+    target==="TOUR_SCHEDULED"
+      ?await loadRecoveryReview(
+        crm,current.b.value
+      )
+      :null;
+
+  if(reviewProtection?.blocked){
+    return review(
+      "landlord-purpose-review"
+    );
+  }
+
   try{
     await crm.store.commit([
+      ...(reviewProtection?.guard
+        ?[reviewProtection.guard]
+        :[]),
       {
         operation:"replace",
         collection:"contacts",

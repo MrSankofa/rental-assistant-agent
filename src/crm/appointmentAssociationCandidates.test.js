@@ -650,3 +650,179 @@ test("concurrent booking creation prevents duplicate association",async()=>{
     f.lead.engagementId
   )).stage).toBe("TOUR_OFFERED");
 });
+
+test("changed landlord purpose prevents pending association execution",async()=>{
+
+  const f=await commandFixture();
+
+  await f.request();
+
+  const current=await inspectAppointmentReview(
+    f.crm,id,{actor,now}
+  );
+
+  await confirmAppointmentPurpose(
+    f.crm,id,{
+      purpose:"other-appointment",
+      confirmed:true,
+      expectedVersion:current.expectedVersion,
+      snapshotVersion:current.snapshotVersion
+    },{actor,now}
+  );
+
+  const result=await f.execute();
+
+  expect(result).toMatchObject({
+    status:"requires-review",
+    reason:"purpose-review-changed"
+  });
+
+  expect(await f.store.list("bookings"))
+    .toHaveLength(0);
+
+  expect((await f.crm.history(
+    f.lead.engagementId
+  )).stage).toBe("TOUR_OFFERED");
+
+});
+
+test("concurrent booking creation prevents association command acceptance",async()=>{
+
+  const f=await commandFixture();
+
+  const commit=f.store.commit.bind(
+    f.store
+  );
+
+  let injected=false;
+
+  f.store.commit=async writes=>{
+
+    if(!injected &&
+       writes.some(write=>
+         write.operation==="assertAbsent" &&
+         write.collection==="bookings" &&
+         write.id===id)){
+
+      injected=true;
+
+      await f.store.create(
+        "bookings",id,{
+          id,
+          provider:"calendly",
+          status:"pending-review"
+        }
+      );
+
+    }
+
+    return commit(writes);
+
+  };
+
+  await expect(f.request())
+    .rejects.toMatchObject({
+      status:409
+    });
+
+  expect(injected).toBe(true);
+
+  expect(await f.store.list(
+    COMMAND_COLLECTION
+  )).toHaveLength(0);
+
+  expect((await f.crm.history(
+    f.lead.engagementId
+  )).stage).toBe("TOUR_OFFERED");
+
+});
+
+test("competing workers execute an association only once",async()=>{
+
+  const f=await commandFixture();
+
+  await f.request();
+
+  const results=await Promise.all([
+    f.execute(),
+    f.execute()
+  ]);
+
+  expect(results.filter(
+    result=>result.status==="associated"
+  )).toHaveLength(1);
+
+  expect(await f.store.list("bookings"))
+    .toHaveLength(1);
+
+  const engagement=await f.crm.history(
+    f.lead.engagementId
+  );
+
+  expect(engagement.stage)
+    .toBe("TOUR_SCHEDULED");
+
+  expect(engagement.activeTourBookingId)
+    .toBe(id);
+
+  const transitions=engagement.history.filter(
+    entry=>
+      entry.operation===
+        "landlord-approved-association"
+  );
+
+  expect(transitions).toHaveLength(1);
+
+  const audits=await f.store.list("audits");
+
+  expect(audits.filter(a=>
+    a.type==="appointment-association-completed"
+  )).toHaveLength(1);
+
+});
+
+test("association preserves canonical lifecycle history",async()=>{
+
+  const f=await commandFixture();
+
+  const before=await f.crm.history(
+    f.lead.engagementId
+  );
+
+  await f.request();
+
+  expect((await f.execute()).status)
+    .toBe("associated");
+
+  const after=await f.crm.history(
+    f.lead.engagementId
+  );
+
+  expect(after.history.slice(0,-1))
+    .toEqual(before.history);
+
+  expect(after.history.at(-1))
+    .toMatchObject({
+      from:"TOUR_OFFERED",
+      stage:"TOUR_SCHEDULED",
+      actor,
+      operation:"landlord-approved-association"
+    });
+
+  expect(after).toMatchObject({
+    stage:"TOUR_SCHEDULED",
+    nextAction:"Attend scheduled property tour",
+    nextActionOwner:"staff",
+    activeTourBookingId:id
+  });
+
+  expect(after.contactId)
+    .toBe(before.contactId);
+
+  expect(after.targetId)
+    .toBe(before.targetId);
+
+  expect(after.dependencyRevision)
+    .not.toBe(before.dependencyRevision);
+
+});
