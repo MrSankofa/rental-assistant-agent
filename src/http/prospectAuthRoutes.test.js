@@ -41,7 +41,7 @@ function fixture(){
     PROSPECT_AUTH_TASK_INVOKER:
       "rental-auth-task-live@altruistic-platform.iam.gserviceaccount.com",
     PROSPECT_AUTH_WORKER_ORIGIN:
-      "https://rental-prospect-auth-live-fixture.run.app",
+      "https://rental-prospect-auth-live-mucnnafpaa-ul.a.run.app",
     CRM_TURNSTILE_SITE_KEY:"fictional_site_key",
     CRM_TURNSTILE_SECRET:"fictional_turnstile_secret"
   };

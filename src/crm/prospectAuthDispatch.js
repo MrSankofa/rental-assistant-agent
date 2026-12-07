@@ -7,12 +7,14 @@ const TARGETS=Object.freeze({
     service:"rental-assistant-staging",
     queue:"rental-prospect-auth-staging",
     worker:"rental-prospect-auth-staging",
+    origin:"https://rental-prospect-auth-staging-mucnnafpaa-ul.a.run.app",
     invoker:"rental-auth-task-staging"
   },
   "rental-live":{
     service:"rental-assistant-live-candidate",
     queue:"rental-prospect-auth-live",
     worker:"rental-prospect-auth-live",
+    origin:"https://rental-prospect-auth-live-mucnnafpaa-ul.a.run.app",
     invoker:"rental-auth-task-live"
   }
 });
@@ -42,11 +44,9 @@ function dispatchConfig(crm,env){
 
   const origin=env.PROSPECT_AUTH_WORKER_ORIGIN;
 
-  if(typeof origin!=="string" ||
-     !new RegExp(
-       "^https://"+target.worker+
-       "-[a-z0-9-]+\\.run\\.app$"
-     ).test(origin)){
+  // Only the designated environment-specific
+  // worker may receive authentication tasks.
+  if(origin!==target.origin){
     return null;
   }
 

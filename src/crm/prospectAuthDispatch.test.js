@@ -24,7 +24,7 @@ function fixture(){
     PROSPECT_AUTH_TASK_INVOKER:
       "rental-auth-task-live@altruistic-platform.iam.gserviceaccount.com",
     PROSPECT_AUTH_WORKER_ORIGIN:
-      "https://rental-prospect-auth-live-fixture.run.app"
+      "https://rental-prospect-auth-live-mucnnafpaa-ul.a.run.app"
   };
 
   const fetchFn=jest.fn(
@@ -197,4 +197,47 @@ test("invalid request ID cannot create a task",async()=>{
 
   expect(f.fetchFn)
     .not.toHaveBeenCalled();
+});
+
+test("accepts actual deployed staging worker origin",()=>{
+
+  const f=fixture();
+
+  f.crm.scope="rental-staging";
+
+  Object.assign(f.env,{
+    K_SERVICE:"rental-assistant-staging",
+    CRM_SCOPE:"rental-staging",
+    PHASE28_PROSPECT_AUTH_ASYNC_LIVE_ENABLED:"false",
+    PROSPECT_AUTH_QUEUE:"rental-prospect-auth-staging",
+    PROSPECT_AUTH_TASK_INVOKER:
+      "rental-auth-task-staging@altruistic-platform.iam.gserviceaccount.com",
+    PROSPECT_AUTH_WORKER_ORIGIN:
+      "https://rental-prospect-auth-staging-mucnnafpaa-ul.a.run.app"
+  });
+
+  expect(dispatchConfig(f.crm,f.env))
+    .not.toBeNull();
+
+});
+
+test.each([
+  "https://rental-prospect-auth-live-fixture.run.app",
+  "https://rental-prospect-auth-live-other.a.run.app",
+  "https://rental-prospect-auth-staging-mucnnafpaa-ul.a.run.app",
+  "https://rental-prospect-auth-live-mucnnafpaa-ul.a.run.app/",
+  "https://rental-prospect-auth-live-mucnnafpaa-ul.a.run.app/path",
+  "https://rental-prospect-auth-live-mucnnafpaa-ul.a.run.app?redirect=1",
+  "https://rental-prospect-auth-live-mucnnafpaa-ul.a.run.app.evil.example",
+  "https://rental-prospect-auth-live-mucnnafpaa-ul.a.run.app:443",
+  "http://rental-prospect-auth-live-mucnnafpaa-ul.a.run.app"
+])("rejects noncanonical worker origin %s",origin=>{
+
+  const f=fixture();
+
+  f.env.PROSPECT_AUTH_WORKER_ORIGIN=origin;
+
+  expect(dispatchConfig(f.crm,f.env))
+    .toBeNull();
+
 });
