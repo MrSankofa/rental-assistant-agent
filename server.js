@@ -324,7 +324,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (
       pathname === "/api/staff/prospects" ||
-      pathname.startsWith("/api/staff/prospects/")
+      pathname.startsWith("/api/staff/prospects/") ||
+      pathname.startsWith("/api/staff/appointments/") ||
+      pathname.startsWith("/api/staff/calendly-exceptions/")
     ) {
       if (await handleOwnerProspectRoute({
         req,res,pathname,crm,
