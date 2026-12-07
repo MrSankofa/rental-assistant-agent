@@ -14,7 +14,7 @@ This milestone builds a **private, fictional-data-only staging CRM**. Contact an
 Cloud Shell must have the `feature/crm-platform-mvp` branch checked out, tests passing, and no uncommitted changes. Configure `STAFF_PREVIEW_ORIGIN` as the exact HTTPS origin of your Cloud Shell port-8080 preview (no trailing slash). For example:
 
 ```bash
-cd ~/rental-assistant-staging
+cd ~/altruistic-development/rental-assistant/rental-assistant-staging
 git pull --ff-only origin feature/crm-platform-mvp
 npm test && npm run build
 export STAFF_PREVIEW_ORIGIN="https://8080-cs-1052145169010-default.cs-us-east1-rtep.cloudshell.dev"
