@@ -32,6 +32,16 @@ const {
   publishAppointmentSnapshot
 }=require("../src/crm/calendlyAppointmentSnapshot");
 
+const {
+  publishAssociationCandidates
+}=require("../src/crm/appointmentAssociationCandidates");
+
+const {
+  processAssociationCommands
+}=require("../src/crm/appointmentAssociationCommands");
+
+
+
 
 const DEPLOYMENTS=Object.freeze({
   "rental-calendly-reconciliation-staging":{
@@ -124,8 +134,40 @@ function validate(env){
     throw Error("Appointment snapshot not authorized");
   }
 
+  const associationCandidatesEnabled=
+    env.PHASE28_ASSOCIATION_CANDIDATES_ENABLED==="true";
+
+  if(associationCandidatesEnabled &&
+     (
+       !snapshotEnabled ||
+       mode!=="observe" ||
+       (
+         live &&
+         env.PHASE28_ASSOCIATION_CANDIDATES_LIVE_ENABLED!=="true"
+       )
+     )){
+    throw Error("Association candidate discovery not authorized");
+  }
+
+  const associationExecutionEnabled=
+    env.PHASE28_ASSOCIATION_EXECUTION_ENABLED==="true";
+
+  if(associationExecutionEnabled &&
+     (
+       !associationCandidatesEnabled ||
+       mode!=="observe" ||
+       (
+         live &&
+         env.PHASE28_ASSOCIATION_EXECUTION_LIVE_ENABLED!=="true"
+       )
+     )){
+    throw Error("Association execution not authorized");
+  }
+
   return {
     ...target,
+    associationExecutionEnabled,
+    associationCandidatesEnabled,
     snapshotEnabled,
     discoveryEnabled,
     mode,
@@ -157,9 +199,24 @@ async function run({
   const config=validate(env);
   const crm=makeCrm(config.scope);
 
-  const api=config.applyRecovery
+  const api=(
+    config.applyRecovery ||
+    config.associationExecutionEnabled
+  )
     ?makeApi({token:env.CALENDLY_API_TOKEN})
     :null;
+
+  let associationExecution=null;
+
+  if(config.associationExecutionEnabled){
+    associationExecution=
+      await processAssociationCommands(
+        crm,{
+          fetchProviderResources:
+            api.fetchProviderResources
+        }
+      );
+  }
 
   const result=await reconcile(crm,{
     env,
@@ -173,6 +230,7 @@ async function run({
 
   let discovery=null;
   let snapshot=null;
+  let associationCandidates=null;
 
   if(config.discoveryEnabled){
     const provider=makeInventory({
@@ -194,6 +252,16 @@ async function run({
       );
     }
 
+
+    if(config.associationCandidatesEnabled){
+      associationCandidates=
+        await publishAssociationCandidates(
+          crm,inventory,{
+            now,
+            runId:result.runId
+          }
+        );
+    }
 
     if(config.persistExceptions){
       for(const issue of discovery.issues){
@@ -245,6 +313,12 @@ async function run({
     }:null,
     ...(config.snapshotEnabled?{
       snapshot
+    }:{}),
+    ...(config.associationCandidatesEnabled?{
+      associationCandidates
+    }:{}),
+    ...(config.associationExecutionEnabled?{
+      associationExecution
     }:{}),
     deliveryEnabled:false
   };

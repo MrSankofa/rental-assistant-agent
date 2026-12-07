@@ -6,6 +6,11 @@ export type AppointmentTab =
   'upcoming' | 'review' | 'past';
 
 const REVIEW_LABELS: Record<string,string> = {
+  'association-pending':
+    'Association approved; awaiting provider verification',
+  'review-association-command':
+    'Association requires another review',
+
   'confirm-appointment-purpose':
     'Confirm whether this appointment is a rental tour',
   'associate-prospect':

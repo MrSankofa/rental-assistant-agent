@@ -73,3 +73,82 @@ test("snapshot release does not enable automatic recovery",()=>{
 
   expect(()=>validate(e)).toThrow();
 });
+
+test("association candidate discovery is disabled by default",()=>{
+  expect(validate(env()).associationCandidatesEnabled)
+    .toBe(false);
+});
+
+test("candidate discovery requires separate live authorization",()=>{
+  const e=env();
+
+  e.PHASE28_ASSOCIATION_CANDIDATES_ENABLED="true";
+
+  expect(()=>validate(e)).toThrow();
+});
+
+test("candidate discovery requires enabled provider snapshot",()=>{
+  const e=env();
+
+  e.PHASE28_ASSOCIATION_CANDIDATES_ENABLED="true";
+  e.PHASE28_ASSOCIATION_CANDIDATES_LIVE_ENABLED="true";
+  e.PHASE28_CALENDLY_SNAPSHOT_ENABLED="false";
+
+  expect(()=>validate(e)).toThrow();
+});
+
+test("separately authorized candidate discovery remains observation-only",()=>{
+  const e=env();
+
+  e.PHASE28_ASSOCIATION_CANDIDATES_ENABLED="true";
+  e.PHASE28_ASSOCIATION_CANDIDATES_LIVE_ENABLED="true";
+
+  const result=validate(e);
+
+  expect(result.associationCandidatesEnabled)
+    .toBe(true);
+
+  expect(result.applyRecovery)
+    .toBe(false);
+});
+
+test("association execution is disabled by default",()=>{
+  expect(validate(env()).associationExecutionEnabled)
+    .toBe(false);
+});
+
+test("association execution requires candidate discovery",()=>{
+  const e=env();
+
+  e.PHASE28_ASSOCIATION_EXECUTION_ENABLED="true";
+  e.PHASE28_ASSOCIATION_EXECUTION_LIVE_ENABLED="true";
+
+  expect(()=>validate(e)).toThrow();
+});
+
+test("production execution requires independent authorization",()=>{
+  const e=env();
+
+  e.PHASE28_ASSOCIATION_CANDIDATES_ENABLED="true";
+  e.PHASE28_ASSOCIATION_CANDIDATES_LIVE_ENABLED="true";
+  e.PHASE28_ASSOCIATION_EXECUTION_ENABLED="true";
+
+  expect(()=>validate(e)).toThrow();
+});
+
+test("authorized commands do not enable automatic recovery",()=>{
+  const e=env();
+
+  e.PHASE28_ASSOCIATION_CANDIDATES_ENABLED="true";
+  e.PHASE28_ASSOCIATION_CANDIDATES_LIVE_ENABLED="true";
+  e.PHASE28_ASSOCIATION_EXECUTION_ENABLED="true";
+  e.PHASE28_ASSOCIATION_EXECUTION_LIVE_ENABLED="true";
+
+  const result=validate(e);
+
+  expect(result.associationExecutionEnabled)
+    .toBe(true);
+
+  expect(result.applyRecovery)
+    .toBe(false);
+});

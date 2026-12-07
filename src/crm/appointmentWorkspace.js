@@ -8,6 +8,16 @@ const {
   dashboardEnabled
 }=require("./calendlyDashboard");
 
+const {
+  COLLECTION:REVIEW_COLLECTION,
+  applicableReview
+}=require("./appointmentReviews");
+
+const {
+  COLLECTION:COMMAND_COLLECTION,
+  commandId
+}=require("./appointmentAssociationCommands");
+
 const PROPERTIES=new Set([
   "virginia","ziegler"
 ]);
@@ -89,6 +99,8 @@ function projectWorkspace({
   bookings,
   engagements,
   contacts,
+  reviews=[],
+  commands=[],
   scope,
   now=new Date()
 }){
@@ -124,6 +136,42 @@ function projectWorkspace({
   const engagementMap=index(engagements);
   const contactMap=index(contacts);
 
+  const reviewMap=new Map();
+
+  for(const review of reviews){
+    if(reviewMap.has(review.bookingId)){
+      throw Error("Duplicate appointment review");
+    }
+
+    reviewMap.set(
+      review.bookingId,review
+    );
+  }
+
+
+  const commandMap=new Map();
+
+  for(const command of commands){
+
+    if(command.scope!==scope ||
+       !/^b_[a-f0-9]{40}$/.test(
+         command.bookingId || ""
+       ) ||
+       command.id!==commandId(
+         scope,command.bookingId
+       )){
+      continue;
+    }
+
+    if(commandMap.has(command.bookingId)){
+      throw Error("Duplicate association command");
+    }
+
+    commandMap.set(
+      command.bookingId,command
+    );
+  }
+
   const appointments=[];
   const seen=new Set();
 
@@ -141,6 +189,19 @@ function projectWorkspace({
 
     const booking=bookingMap.get(a.bookingId);
 
+    const command=commandMap.get(a.bookingId);
+
+    const commandStatus=command &&
+      [
+        "pending",
+        "associated",
+        "requires-review",
+        "expired"
+      ].includes(command.status)
+      ?command.status
+      :null;
+
+
     const linked=booking?.provider==="calendly"
       ?linkedProspect({
         booking,
@@ -152,20 +213,39 @@ function projectWorkspace({
       })
       :null;
 
+    const review=applicableReview(
+      reviewMap.get(a.bookingId),
+      a,scope
+    );
+
+    const conflictingReview=
+      review?.purpose==="other-appointment" &&
+      Boolean(booking?.engagementId);
+
+    const purpose=conflictingReview
+      ?"confirmation-required"
+      :(review?.purpose || a.purpose);
+
     const reasons=[];
+
+    if(conflictingReview){
+      reasons.push("review-crm-association");
+    }
 
     const active=[
       "upcoming","in-progress"
     ].includes(a.status);
 
     if(active &&
-       a.purpose!=="property-tour"){
+       purpose==="confirmation-required"){
       reasons.push(
         "confirm-appointment-purpose"
       );
     }
 
-    if(active && !linked){
+    if(active &&
+       purpose!=="other-appointment" &&
+       !linked){
       reasons.push(
         "associate-prospect"
       );
@@ -208,10 +288,31 @@ function projectWorkspace({
     }
 
     if(a.status==="elapsed" &&
+       purpose!=="other-appointment" &&
        (!booking || !linked)){
       reasons.push(
         "review-past-appointment"
       );
+    }
+
+    if(commandStatus==="pending" &&
+       !linked){
+      const position=reasons.indexOf(
+        "associate-prospect"
+      );
+
+      if(position>=0){
+        reasons.splice(position,1);
+      }
+
+      reasons.push("association-pending");
+    }
+
+    if(["requires-review","expired"]
+       .includes(commandStatus) &&
+       !linked &&
+       purpose!=="other-appointment"){
+      reasons.push("review-association-command");
     }
 
     appointments.push({
@@ -223,12 +324,19 @@ function projectWorkspace({
       startsAt:a.startsAt,
       endsAt:a.endsAt,
       status:a.status,
-      purpose:a.purpose,
+      purpose,
+      purposeSource:review
+        ?"landlord-confirmed"
+        :"calendly-provider",
+      reviewedAt:review?.reviewedAt || null,
       source:"calendly-provider",
       engagementId:linked?.engagementId || null,
       prospectName:linked?.prospectName || null,
       association:linked?"linked":"unmatched",
-      reviewReasons:reasons,
+      associationCommandStatus:commandStatus,
+      associationRequestedAt:
+        commandStatus?command.requestedAt:null,
+      reviewReasons:[...new Set(reasons)],
       providerFresh:
         snapshot.coverage==="complete"
     });
@@ -429,12 +537,16 @@ async function buildAppointmentWorkspace(
       snapshot,
       bookings,
       engagements,
-      contacts
+      contacts,
+      reviews,
+      commands
     ]=await Promise.all([
       loadAppointmentSnapshot(crm,{now}),
       read("bookings"),
       read("engagements"),
-      read("contacts")
+      read("contacts"),
+      read(REVIEW_COLLECTION),
+      read(COMMAND_COLLECTION)
     ]);
 
     return projectWorkspace({
@@ -442,6 +554,8 @@ async function buildAppointmentWorkspace(
       bookings,
       engagements,
       contacts,
+      reviews,
+      commands,
       scope:crm.scope,
       now
     });

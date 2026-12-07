@@ -394,3 +394,97 @@ test("incomplete CRM inventory fails closed",async()=>{
 
   expect(result.counts).toBeNull();
 });
+
+test("landlord-confirmed tour removes purpose review requirement",()=>{
+  const {
+    reviewId,
+    fingerprint
+  }=require("./appointmentReviews");
+
+  const scope="rental-live";
+
+  const result=projectWorkspace(fixture({
+    reviews:[{
+      id:reviewId(scope,bookingId),
+      scope,
+      bookingId,
+      fingerprint:fingerprint(
+        providerAppointment
+      ),
+      purpose:"property-tour",
+      reviewedAt:now.toISOString()
+    }]
+  }));
+
+  expect(result.appointments[0].purpose)
+    .toBe("property-tour");
+
+  expect(result.appointments[0].reviewReasons)
+    .toEqual(["associate-prospect"]);
+});
+
+test("confirmed non-tour remains visible without prospect association requirement",()=>{
+  const {
+    reviewId,
+    fingerprint
+  }=require("./appointmentReviews");
+
+  const scope="rental-live";
+
+  const result=projectWorkspace(fixture({
+    reviews:[{
+      id:reviewId(scope,bookingId),
+      scope,
+      bookingId,
+      fingerprint:fingerprint(
+        providerAppointment
+      ),
+      purpose:"other-appointment",
+      reviewedAt:now.toISOString()
+    }]
+  }));
+
+  expect(result.counts.upcoming).toBe(1);
+
+  expect(result.counts.needsReview).toBe(0);
+
+  expect(result.appointments[0])
+    .toMatchObject({
+      purpose:"other-appointment",
+      purposeSource:"landlord-confirmed",
+      reviewReasons:[]
+    });
+});
+
+test("pending command is visible without claiming completed association",()=>{
+  const {
+    commandId
+  }=require("./appointmentAssociationCommands");
+
+  const result=projectWorkspace(fixture({
+    commands:[{
+      id:commandId("rental-live",bookingId),
+      scope:"rental-live",
+      bookingId,
+      status:"pending",
+      requestedAt:now.toISOString(),
+      candidate:{
+        providerInviteeId:"private-internal-provider-reference"
+      }
+    }]
+  }));
+
+  expect(result.appointments[0])
+    .toMatchObject({
+      association:"unmatched",
+      associationCommandStatus:"pending"
+    });
+
+  expect(result.appointments[0].reviewReasons)
+    .toContain("association-pending");
+
+  expect(JSON.stringify(result))
+    .not.toContain(
+      "private-internal-provider-reference"
+    );
+});

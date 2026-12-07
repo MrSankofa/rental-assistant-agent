@@ -60,6 +60,26 @@ const {
   updateProgress
 }=require("../crm/ownerProspectProgress");
 
+const {
+  appointmentActionsEnabled,
+  associationActionsEnabled
+}=require("../crm/appointmentActionPolicy");
+
+const {
+  inspectAssociation,
+  requestAssociation
+}=require("../crm/appointmentAssociationCommands");
+
+const {
+  inspectAppointmentReview,
+  confirmAppointmentPurpose
+}=require("../crm/appointmentReviews");
+
+const {
+  inspectOwnerException,
+  resolveOwnerException
+}=require("../crm/ownerCalendlyExceptions");
+
 const fail = (status,message) =>
   Object.assign(new Error(message),{status});
 
@@ -265,6 +285,23 @@ async function handleOwnerProspectRoute({
     /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/progress$/
   );
 
+  const appointmentReviewPath=pathname.match(
+    /^\/api\/staff\/appointments\/(b_[a-f0-9]{40})\/review$/
+  );
+
+  const calendlyExceptionPath=pathname.match(
+    /^\/api\/staff\/calendly-exceptions\/(ce_[a-f0-9]{40})$/
+  );
+
+  const appointmentAssociationPath=pathname.match(
+    /^\/api\/staff\/appointments\/(b_[a-f0-9]{40})\/association$/
+  );
+
+  const appointmentActionPath=
+    appointmentReviewPath ||
+    calendlyExceptionPath ||
+    appointmentAssociationPath;
+
   const combinedPath=templatesPath ||
     catalogPath || personalizedPath || unitPath;
 
@@ -277,7 +314,8 @@ async function handleOwnerProspectRoute({
       !editEngagementPath && !deleteTestPath &&
       !combinedPath &&
       !planningPath && !historyPath &&
-      !progressPath) {
+      !progressPath &&
+      !appointmentActionPath) {
     return false;
   }
 
@@ -316,6 +354,18 @@ async function handleOwnerProspectRoute({
     crm.store?.databaseId !== expectedDatabase ||
     typeof verifyActor !== "function"
   ) {
+    reply(res,404,{error:"Not found"});
+    return true;
+  }
+
+  if(appointmentActionPath &&
+     !appointmentActionsEnabled(crm,env)){
+    reply(res,404,{error:"Not found"});
+    return true;
+  }
+
+  if(appointmentAssociationPath &&
+     !associationActionsEnabled(crm,env)){
     reply(res,404,{error:"Not found"});
     return true;
   }
@@ -385,6 +435,14 @@ async function handleOwnerProspectRoute({
   const progressWriting=
     progressPath && req.method==="POST";
 
+  const appointmentActionReading=
+    appointmentActionPath &&
+    req.method==="GET";
+
+  const appointmentActionWriting=
+    appointmentActionPath &&
+    req.method==="POST";
+
   const creating = collection && req.method === "POST";
   const editing = contactPath && req.method === "POST";
   const reading = (contactPath || engagementPath) &&
@@ -399,7 +457,9 @@ async function handleOwnerProspectRoute({
       !combinedReading && !combinedWriting &&
       !planningReading && !planningWriting &&
       !historyReading &&
-      !progressReading && !progressWriting) {
+      !progressReading && !progressWriting &&
+      !appointmentActionReading &&
+      !appointmentActionWriting) {
     reply(res,405,{error:"Method not allowed"});
     return true;
   }
@@ -408,7 +468,8 @@ async function handleOwnerProspectRoute({
       tourWriting || archiveWriting ||
       engagementWriting || deleteWriting ||
       combinedWriting || planningWriting ||
-      progressWriting) {
+      progressWriting ||
+      appointmentActionWriting) {
     if (!env.PUBLIC_ORIGIN ||
         req.headers.origin !== env.PUBLIC_ORIGIN ||
         req.headers["sec-fetch-site"] === "cross-site") {
@@ -452,6 +513,42 @@ async function handleOwnerProspectRoute({
   }
 
   try {
+    if(appointmentActionPath){
+
+      const id=appointmentActionPath[1];
+
+      let result;
+
+      if(appointmentAssociationPath){
+        result=appointmentActionReading
+          ?await inspectAssociation(
+            crm,id,{actor}
+          )
+          :await requestAssociation(
+            crm,id,await readBody(req),{actor}
+          );
+      }else if(appointmentReviewPath){
+        result=appointmentActionReading
+          ?await inspectAppointmentReview(
+            crm,id,{actor}
+          )
+          :await confirmAppointmentPurpose(
+            crm,id,await readBody(req),{actor}
+          );
+      }else{
+        result=appointmentActionReading
+          ?await inspectOwnerException(
+            crm,id,{actor}
+          )
+          :await resolveOwnerException(
+            crm,id,await readBody(req),{actor}
+          );
+      }
+
+      reply(res,200,result);
+      return true;
+    }
+
     if(progressReading || progressWriting){
 
       if(env.PHASE26_FLEXIBLE_PROGRESS_ENABLED!=="true"){

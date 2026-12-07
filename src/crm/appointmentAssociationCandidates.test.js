@@ -1,0 +1,652 @@
+"use strict";
+
+const {CRM}=require("./workflows");
+
+const {MemoryStore}=require("./storage");
+
+const {
+  bookingId
+}=require("./calendlyBookings");
+
+const {
+  listApprovedEvents
+}=require("./calendlyEventRegistry");
+
+const {
+  COLLECTION,
+  INVENTORY_ID,
+  VALIDITY_MS,
+  buildAssociationCandidates,
+  publishAssociationCandidates
+}=require("./appointmentAssociationCandidates");
+
+const now=new Date(
+  "2026-12-06T23:00:00Z"
+);
+
+const runId="fictional-association-run";
+
+const approved=listApprovedEvents()
+  .find(e=>e.propertyId==="virginia");
+
+const eventUri=
+  "https://api.calendly.com/scheduled_events/fixture-event";
+
+const inviteeUri=
+  eventUri+"/invitees/fixture-invitee";
+
+const email="fictional@example.test";
+
+const id=bookingId(inviteeUri);
+
+function appointment(){
+  return {
+    propertyId:"virginia",
+    scheduledEvent:{
+      uri:eventUri,
+      event_type:approved.eventTypeUri,
+      event_memberships:[
+        {user:approved.hostUri}
+      ],
+      status:"active",
+      start_time:"2026-12-07T23:00:00Z",
+      end_time:"2026-12-07T23:30:00Z"
+    },
+    invitee:{
+      uri:inviteeUri,
+      event:eventUri,
+      status:"active",
+      name:"Fictional Prospect",
+      email,
+      questions_and_answers:[{
+        question:"Appointment purpose",
+        answer:"Property tour"
+      }]
+    }
+  };
+}
+
+async function fixture({
+  propertyId="virginia",
+  stage="TOUR_OFFERED"
+}={}){
+  const store=new MemoryStore();
+
+  const crm=new CRM(
+    store,"rental-staging"
+  );
+
+  const lead=await crm.intake({
+    name:"Fictional Prospect",
+    email,
+    preferredChannel:"email",
+    domain:"rental",
+    targetId:propertyId,
+    source:"fictional-test",
+    consent:{
+      recording:true,
+      email:false,
+      sms:false
+    }
+  },{origin:"staff"});
+
+  if(stage==="TOUR_OFFERED"){
+    await crm.transition(
+      lead.engagementId,{
+        stage:"TOUR_OFFERED"
+      }
+    );
+  }
+
+  const inventory={
+    complete:true,
+    from:"2026-11-22T23:00:00Z",
+    through:"2027-01-05T23:00:00Z",
+    appointments:[appointment()]
+  };
+
+  async function build(overrides={}){
+    return buildAssociationCandidates(
+      crm,inventory,{
+        now,runId,...overrides
+      }
+    );
+  }
+
+  return {
+    crm,store,lead,inventory,build
+  };
+}
+
+test("canonical CRM identity produces exact association candidate",async()=>{
+  const f=await fixture();
+
+  const result=await f.build();
+
+  expect(result.candidates).toHaveLength(1);
+
+  expect(result.candidates[0])
+    .toMatchObject({
+      bookingId:id,
+      contactId:f.lead.contactId,
+      engagementId:f.lead.engagementId,
+      propertyId:"virginia",
+      providerPurpose:"property-tour",
+      bookingVersion:null
+    });
+
+  expect(result.candidates[0].contactVersion)
+    .toBeDefined();
+
+  expect(result.candidates[0].engagementVersion)
+    .toBeDefined();
+});
+
+test("matching display name cannot substitute for email identity",async()=>{
+  const f=await fixture();
+
+  f.inventory.appointments[0]
+    .invitee.email="different@example.test";
+
+  expect((await f.build()).candidates)
+    .toEqual([]);
+});
+
+test("same contact at another property is not associated",async()=>{
+  const f=await fixture({
+    propertyId:"ziegler"
+  });
+
+  expect((await f.build()).candidates)
+    .toEqual([]);
+});
+
+test("prospect without tour offer is not automatically advanced",async()=>{
+  const f=await fixture({
+    stage:"CONTACT_CAPTURED"
+  });
+
+  expect((await f.build()).candidates)
+    .toEqual([]);
+});
+
+test("unknown purpose is retained as a confirmation requirement",async()=>{
+  const f=await fixture();
+
+  f.inventory.appointments[0]
+    .invitee.questions_and_answers=[];
+
+  const result=await f.build();
+
+  expect(result.candidates[0].providerPurpose)
+    .toBe("confirmation-required");
+});
+
+test("candidate inventory has a bounded eligibility window",async()=>{
+  const f=await fixture();
+
+  const result=await f.build();
+
+  expect(Date.parse(
+    result.candidates[0].expiresAt
+  )-now.getTime()).toBe(VALIDITY_MS);
+});
+
+test("cancelled appointment cannot produce a candidate",async()=>{
+  const f=await fixture();
+
+  f.inventory.appointments[0]
+    .invitee.status="canceled";
+
+  expect((await f.build()).candidates)
+    .toEqual([]);
+});
+
+test("elapsed appointment cannot produce a candidate",async()=>{
+  const f=await fixture();
+
+  const event=f.inventory.appointments[0]
+    .scheduledEvent;
+
+  event.start_time="2026-12-06T20:00:00Z";
+  event.end_time="2026-12-06T20:30:00Z";
+
+  expect((await f.build()).candidates)
+    .toEqual([]);
+});
+
+test("already associated booking is excluded",async()=>{
+  const f=await fixture();
+
+  await f.store.create(
+    "bookings",id,{
+      id,
+      provider:"calendly",
+      providerInviteeId:inviteeUri,
+      propertyId:"virginia",
+      engagementId:f.lead.engagementId,
+      status:"scheduled",
+      crmSyncStatus:"completed"
+    }
+  );
+
+  expect((await f.build()).candidates)
+    .toEqual([]);
+});
+
+test("existing unmatched booking retains its expected version",async()=>{
+  const f=await fixture();
+
+  await f.store.create(
+    "bookings",id,{
+      id,
+      provider:"calendly",
+      providerInviteeId:inviteeUri,
+      propertyId:"virginia",
+      engagementId:null,
+      status:"pending-review",
+      crmSyncStatus:"requires-review"
+    }
+  );
+
+  const result=await f.build();
+
+  expect(result.candidates[0].bookingVersion)
+    .toBeDefined();
+});
+
+test("production contact identities are excluded from staging",async()=>{
+  const f=await fixture();
+
+  f.inventory.appointments[0]
+    .invitee.email="actual-person@example.com";
+
+  expect((await f.build()).candidates)
+    .toEqual([]);
+});
+
+test("candidate inventory does not persist raw email or contact names",async()=>{
+  const f=await fixture();
+
+  const result=await f.build();
+
+  expect(JSON.stringify(result))
+    .not.toMatch(
+      /fictional@example.test|Fictional Prospect/
+    );
+});
+
+test("incomplete provider inventory cannot authorize candidates",async()=>{
+  const f=await fixture();
+
+  f.inventory.complete=false;
+
+  await expect(f.build())
+    .rejects.toThrow();
+});
+
+test("ambiguous contact lookup does not produce a candidate",async()=>{
+  const f=await fixture();
+
+  const result=await f.build({
+    loadCandidates:async()=>({
+      complete:true,
+      contacts:[
+        {id:f.lead.contactId},
+        {id:"c_"+"b".repeat(40)}
+      ],
+      engagements:[]
+    })
+  });
+
+  expect(result.candidates).toEqual([]);
+});
+
+test("discovery does not change booking or CRM stage",async()=>{
+  const f=await fixture();
+
+  await publishAssociationCandidates(
+    f.crm,f.inventory,{now,runId}
+  );
+
+  expect(await f.store.list("bookings"))
+    .toHaveLength(0);
+
+  expect((await f.crm.history(
+    f.lead.engagementId
+  )).stage).toBe("TOUR_OFFERED");
+
+  expect(await f.store.list(COLLECTION))
+    .toHaveLength(1);
+});
+
+test("older worker cannot overwrite newer candidate inventory",async()=>{
+  const f=await fixture();
+
+  await publishAssociationCandidates(
+    f.crm,f.inventory,{
+      now:new Date(now.getTime()+1000),
+      runId:"fictional-newer-association"
+    }
+  );
+
+  f.inventory.appointments=[];
+
+  const result=await publishAssociationCandidates(
+    f.crm,f.inventory,{now,runId}
+  );
+
+  expect(result.published).toBe(false);
+
+  const row=await f.store.get(
+    COLLECTION,INVENTORY_ID
+  );
+
+  expect(row.value.candidates)
+    .toHaveLength(1);
+});
+
+const {
+  publishAppointmentSnapshot
+}=require("./calendlyAppointmentSnapshot");
+
+const {
+  inspectAppointmentReview,
+  confirmAppointmentPurpose
+}=require("./appointmentReviews");
+
+const {
+  COLLECTION:COMMAND_COLLECTION,
+  commandId,
+  inspectAssociation,
+  requestAssociation,
+  executeAssociation
+}=require("./appointmentAssociationCommands");
+
+const actor=
+  "staff:accounts.google.com:123456789";
+
+async function commandFixture(){
+  const f=await fixture();
+
+  await publishAppointmentSnapshot(
+    f.crm,f.inventory,{now,runId}
+  );
+
+  await publishAssociationCandidates(
+    f.crm,f.inventory,{now,runId}
+  );
+
+  const review=await inspectAppointmentReview(
+    f.crm,id,{actor,now}
+  );
+
+  await confirmAppointmentPurpose(
+    f.crm,id,{
+      purpose:"property-tour",
+      confirmed:true,
+      expectedVersion:review.expectedVersion,
+      snapshotVersion:review.snapshotVersion
+    },{actor,now}
+  );
+
+  const inspection=await inspectAssociation(
+    f.crm,id,{actor,now}
+  );
+
+  async function request(overrides={}){
+    return requestAssociation(
+      f.crm,id,{
+        confirmed:true,
+        engagementId:inspection.engagementId,
+        candidateVersion:inspection.candidateVersion,
+        reviewVersion:inspection.reviewVersion,
+        commandVersion:inspection.commandVersion,
+        ...overrides
+      },{actor,now}
+    );
+  }
+
+  async function execute(overrides={}){
+    return executeAssociation(
+      f.crm,commandId(f.crm.scope,id),{
+        now,
+        clock:()=>now,
+        fetchProviderResources:async()=>
+          f.inventory.appointments[0],
+        ...overrides
+      }
+    );
+  }
+
+  return {
+    ...f,inspection,request,execute
+  };
+}
+
+test("landlord approval creates pending command without scheduling",async()=>{
+  const f=await commandFixture();
+
+  const result=await f.request();
+
+  expect(result.status).toBe("pending");
+
+  expect(await f.store.list("bookings"))
+    .toHaveLength(0);
+
+  expect((await f.crm.history(
+    f.lead.engagementId
+  )).stage).toBe("TOUR_OFFERED");
+});
+
+test("verified command associates actual booking atomically",async()=>{
+  const f=await commandFixture();
+
+  await f.request();
+
+  const result=await f.execute();
+
+  expect(result.status).toBe("associated");
+
+  const e=await f.crm.history(
+    f.lead.engagementId
+  );
+
+  expect(e).toMatchObject({
+    stage:"TOUR_SCHEDULED",
+    activeTourBookingId:id
+  });
+
+  const booking=await f.store.get(
+    "bookings",id
+  );
+
+  expect(booking.value).toMatchObject({
+    provider:"calendly",
+    engagementId:f.lead.engagementId,
+    propertyId:"virginia",
+    status:"scheduled",
+    crmSyncStatus:"completed"
+  });
+
+  const command=await f.store.get(
+    COMMAND_COLLECTION,
+    commandId(f.crm.scope,id)
+  );
+
+  expect(command.value.status)
+    .toBe("associated");
+
+  expect((await f.store.list("audits"))
+    .some(a=>
+      a.type==="appointment-association-completed"
+    )).toBe(true);
+});
+
+test("duplicate worker execution does not duplicate booking",async()=>{
+  const f=await commandFixture();
+
+  await f.request();
+
+  expect((await f.execute()).status)
+    .toBe("associated");
+
+  expect((await f.execute()).status)
+    .toBe("unchanged");
+
+  expect(await f.store.list("bookings"))
+    .toHaveLength(1);
+});
+
+test("unconfirmed association request is rejected",async()=>{
+  const f=await commandFixture();
+
+  await expect(f.request({
+    confirmed:false
+  })).rejects.toMatchObject({
+    status:400
+  });
+});
+
+test("browser cannot substitute a different prospect",async()=>{
+  const f=await commandFixture();
+
+  await expect(f.request({
+    engagementId:"e_"+"f".repeat(40)
+  })).rejects.toMatchObject({
+    status:409
+  });
+});
+
+test("provider cancellation after approval blocks execution",async()=>{
+  const f=await commandFixture();
+
+  await f.request();
+
+  f.inventory.appointments[0]
+    .invitee.status="canceled";
+
+  expect((await f.execute()).status)
+    .toBe("requires-review");
+
+  expect(await f.store.list("bookings"))
+    .toHaveLength(0);
+});
+
+test("provider identity change blocks execution",async()=>{
+  const f=await commandFixture();
+
+  await f.request();
+
+  f.inventory.appointments[0]
+    .invitee.email="different@example.test";
+
+  expect((await f.execute()).status)
+    .toBe("requires-review");
+});
+
+test("provider rescheduling blocks execution",async()=>{
+  const f=await commandFixture();
+
+  await f.request();
+
+  f.inventory.appointments[0]
+    .scheduledEvent.start_time=
+      "2026-12-07T22:00:00Z";
+
+  expect((await f.execute()).status)
+    .toBe("requires-review");
+});
+
+test("changed prospect record blocks execution",async()=>{
+  const f=await commandFixture();
+
+  await f.request();
+
+  const row=await f.store.get(
+    "contacts",f.lead.contactId
+  );
+
+  await f.store.replace(
+    "contacts",f.lead.contactId,{
+      ...row.value,
+      name:"Fictional Updated Prospect"
+    },row.version
+  );
+
+  expect((await f.execute()).status)
+    .toBe("requires-review");
+});
+
+test("expired command cannot schedule prospect",async()=>{
+  const f=await commandFixture();
+
+  await f.request();
+
+  const later=new Date(
+    now.getTime()+VALIDITY_MS+1000
+  );
+
+  expect((await f.execute({
+    now:later,
+    clock:()=>later
+  })).status).toBe("expired");
+
+  expect(await f.store.list("bookings"))
+    .toHaveLength(0);
+});
+
+test("provider outage leaves command pending",async()=>{
+  const f=await commandFixture();
+
+  await f.request();
+
+  const result=await f.execute({
+    fetchProviderResources:async()=>{
+      throw Error("Fictional provider outage");
+    }
+  });
+
+  expect(result.status)
+    .toBe("retry-required");
+
+  const command=await f.store.get(
+    COMMAND_COLLECTION,
+    commandId(f.crm.scope,id)
+  );
+
+  expect(command.value.status)
+    .toBe("pending");
+});
+
+test("concurrent booking creation prevents duplicate association",async()=>{
+  const f=await commandFixture();
+
+  await f.request();
+
+  const original=f.store.commit.bind(f.store);
+
+  f.store.commit=async writes=>{
+    if(writes.some(w=>
+      w.collection==="bookings" &&
+      w.operation==="create"
+    )){
+      await f.store.create(
+        "bookings",id,{
+          id,
+          provider:"calendly",
+          status:"pending-review"
+        }
+      );
+    }
+
+    return original(writes);
+  };
+
+  expect((await f.execute()).status)
+    .toBe("concurrent-change");
+
+  expect((await f.crm.history(
+    f.lead.engagementId
+  )).stage).toBe("TOUR_OFFERED");
+});

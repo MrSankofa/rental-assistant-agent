@@ -71,6 +71,12 @@ const {
   buildAppointmentWorkspace
 }=require("./src/crm/appointmentWorkspace");
 
+const {
+  appointmentActionsEnabled,
+  associationActionsEnabled
+}=require("./src/crm/appointmentActionPolicy");
+
+
 
 const { stagingIntakeEnabled, requireStagingOrigin, validateFictionalIntake } = require("./src/crm/stagingIntake");
 const { stagingNextSteps } = require("./src/crm/prospectJourney");
@@ -391,6 +397,19 @@ const server = http.createServer(async (req, res) => {
           await buildAppointmentWorkspace(crm,{
             env:process.env
           });
+
+        dashboard.appointmentActionsEnabled =
+          dashboard.ownerProspectsEnabled===true &&
+          appointmentActionsEnabled(
+            crm,process.env
+          );
+
+        dashboard.associationActionsEnabled =
+          dashboard.appointmentActionsEnabled===true &&
+          associationActionsEnabled(
+            crm,process.env
+          );
+
 
         dashboard.manualToursEnabled =
           manualToursEnabled(process.env);

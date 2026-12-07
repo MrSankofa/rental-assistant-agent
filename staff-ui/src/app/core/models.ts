@@ -95,7 +95,12 @@ export interface RentalAppointment {
     | 'confirmation-required';
   purpose:
     | 'property-tour'
+    | 'other-appointment'
     | 'confirmation-required';
+  purposeSource?:
+    | 'landlord-confirmed'
+    | 'calendly-provider';
+  reviewedAt?: string | null;
   source:
     | 'calendly-provider'
     | 'manual'
@@ -103,6 +108,13 @@ export interface RentalAppointment {
   engagementId: string | null;
   prospectName: string | null;
   association: 'linked' | 'unmatched';
+  associationCommandStatus?:
+    | 'pending'
+    | 'associated'
+    | 'requires-review'
+    | 'expired'
+    | null;
+  associationRequestedAt?: string | null;
   reviewReasons: string[];
   providerFresh: boolean | null;
 }
@@ -123,6 +135,52 @@ export interface AppointmentWorkspace {
   deliveryEnabled: false;
 }
 
+export interface AppointmentReviewInspection {
+  bookingId: string;
+  propertyId: string;
+  displayName: string;
+  startsAt: string;
+  endsAt: string;
+  status: string;
+  providerPurpose: string;
+  review: {
+    purpose: 'property-tour' | 'other-appointment';
+    reviewedAt: string;
+    source: 'landlord-confirmed';
+  } | null;
+  expectedVersion: string | null;
+  snapshotVersion: string;
+  observedAt: string;
+}
+
+export interface ExceptionInspection {
+  exceptionId: string;
+  version: string;
+  status: string;
+  classification: string;
+  propertyId: string | null;
+  bookingId: string | null;
+  engagementId: string | null;
+  firstDetectedAt: string;
+  lastDetectedAt: string;
+  occurrences: number;
+}
+
+export interface AssociationInspection {
+  bookingId: string;
+  status: 'eligible' | 'pending' | 'associated';
+  engagementId: string;
+  prospectName?: string;
+  propertyId?: string;
+  startsAt?: string;
+  endsAt?: string;
+  candidateVersion?: string;
+  reviewVersion?: string;
+  commandVersion?: string | null;
+  expiresAt?: string;
+  requestedAt?: string;
+}
+
 export interface Dashboard {
   workspace: string;
   pipeline: Prospect[];
@@ -134,6 +192,8 @@ export interface Dashboard {
   flexibleProgressEnabled?: boolean;
   calendlyReconciliation?: CalendlyReconciliation | null;
   appointmentWorkspace?: AppointmentWorkspace | null;
+  appointmentActionsEnabled?: boolean;
+  associationActionsEnabled?: boolean;
 
   fullContactEditEnabled?: boolean;
   manualToursEnabled?: boolean;

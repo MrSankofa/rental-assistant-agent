@@ -36,6 +36,9 @@ import { CrmStore } from '../../core/crm-store';
 
 import {
   Prospect,
+  AppointmentReviewInspection,
+  ExceptionInspection,
+  AssociationInspection,
   propertyLabel
 } from '../../core/models';
 
@@ -121,6 +124,271 @@ export class Pipeline {
   ];
 
   readonly appointmentLimit = signal(5);
+
+  readonly reviewBusy=signal(false);
+
+  readonly activeAssociation=
+    signal<AssociationInspection | null>(null);
+
+
+  readonly reviewError=signal('');
+
+  readonly activeReview=
+    signal<AppointmentReviewInspection | null>(null);
+
+  readonly activeException=
+    signal<ExceptionInspection | null>(null);
+
+  readonly confirmedPurpose=
+    signal<'property-tour' | 'other-appointment'>(
+      'property-tour'
+    );
+
+  readonly reviewConfirmed=signal(false);
+
+  readonly resolutionEvidence=signal('');
+
+  closeAppointmentReview(): void {
+    if(this.reviewBusy()) return;
+
+    this.activeReview.set(null);
+    this.activeException.set(null);
+    this.activeAssociation.set(null);
+    this.reviewConfirmed.set(false);
+    this.resolutionEvidence.set('');
+    this.reviewError.set('');
+  }
+
+  async openAssociation(id: string): Promise<void> {
+
+    if(this.reviewBusy() ||
+       this.store.loading() ||
+       !this.store.dashboard()?.associationActionsEnabled ||
+       !/^b_[a-f0-9]{40}$/.test(id)){
+      return;
+    }
+
+    this.closeAppointmentReview();
+    this.reviewBusy.set(true);
+
+    try {
+      const result=await this.store.api
+        .get<AssociationInspection>(
+          '/api/staff/appointments/'+id+'/association'
+        );
+
+      this.activeAssociation.set(result);
+
+    }catch(error){
+      this.reviewError.set(
+        this.store.api.errorMessage(error)
+      );
+
+    }finally{
+      this.reviewBusy.set(false);
+    }
+  }
+
+  async approveAssociation(): Promise<void> {
+
+    const candidate=this.activeAssociation();
+
+    if(!candidate ||
+       candidate.status!=='eligible' ||
+       !candidate.candidateVersion ||
+       !candidate.reviewVersion ||
+       !this.reviewConfirmed() ||
+       this.reviewBusy() ||
+       this.store.loading() ||
+       !this.store.dashboard()?.associationActionsEnabled){
+      return;
+    }
+
+    this.reviewBusy.set(true);
+
+    try{
+      const saved=await this.store.mutate(
+        '/api/staff/appointments/'+
+          candidate.bookingId+'/association',
+        {
+          confirmed:true,
+          engagementId:candidate.engagementId,
+          candidateVersion:candidate.candidateVersion,
+          reviewVersion:candidate.reviewVersion,
+          commandVersion:
+            candidate.commandVersion ?? null
+        },
+        'Association approved. Awaiting provider verification.'
+      );
+
+      this.reviewConfirmed.set(false);
+
+      if(saved){
+        this.activeAssociation.set(null);
+      }else{
+        this.reviewError.set(
+          this.store.error() ||
+          'Association could not be requested.'
+        );
+      }
+
+    }finally{
+      this.reviewBusy.set(false);
+    }
+  }
+
+  async openAppointmentReview(id: string): Promise<void> {
+    if(this.reviewBusy() ||
+       this.store.loading() ||
+       !this.store.dashboard()?.appointmentActionsEnabled ||
+       !/^b_[a-f0-9]{40}$/.test(id)){
+      return;
+    }
+
+    this.closeAppointmentReview();
+
+    this.reviewBusy.set(true);
+
+    try {
+      const data=await this.store.api
+        .get<AppointmentReviewInspection>(
+          '/api/staff/appointments/'+id+'/review'
+        );
+
+      this.activeReview.set(data);
+
+      this.confirmedPurpose.set(
+        data.review?.purpose ?? 'property-tour'
+      );
+
+    }catch(error){
+      this.reviewError.set(
+        this.store.api.errorMessage(error)
+      );
+
+    }finally{
+      this.reviewBusy.set(false);
+    }
+  }
+
+  async saveAppointmentReview(): Promise<void> {
+    const review=this.activeReview();
+
+    if(!review ||
+       !this.reviewConfirmed() ||
+       this.reviewBusy() ||
+       this.store.loading() ||
+       !this.store.dashboard()?.appointmentActionsEnabled){
+      return;
+    }
+
+    this.reviewBusy.set(true);
+
+    try {
+      const saved=await this.store.mutate(
+        '/api/staff/appointments/'+review.bookingId+'/review',
+        {
+          purpose:this.confirmedPurpose(),
+          confirmed:true,
+          expectedVersion:review.expectedVersion,
+          snapshotVersion:review.snapshotVersion
+        },
+        'Appointment purpose confirmed.'
+      );
+
+      if(saved){
+        this.activeReview.set(null);
+        this.reviewConfirmed.set(false);
+      }else{
+        this.reviewConfirmed.set(false);
+
+        this.reviewError.set(
+          this.store.error() ||
+          'Review could not be saved.'
+        );
+      }
+
+    }finally{
+      this.reviewBusy.set(false);
+    }
+  }
+
+  async openExceptionReview(id: string): Promise<void> {
+    if(this.reviewBusy() ||
+       this.store.loading() ||
+       !this.store.dashboard()?.appointmentActionsEnabled ||
+       !/^ce_[a-f0-9]{40}$/.test(id)){
+      return;
+    }
+
+    this.closeAppointmentReview();
+    this.reviewBusy.set(true);
+
+    try {
+      const data=await this.store.api
+        .get<ExceptionInspection>(
+          '/api/staff/calendly-exceptions/'+id
+        );
+
+      this.activeException.set(data);
+
+    }catch(error){
+      this.reviewError.set(
+        this.store.api.errorMessage(error)
+      );
+
+    }finally{
+      this.reviewBusy.set(false);
+    }
+  }
+
+  async saveExceptionResolution(): Promise<void> {
+    const exception=this.activeException();
+
+    const evidence=this.resolutionEvidence().trim();
+
+    if(!exception ||
+       exception.status!=='open' ||
+       !this.reviewConfirmed() ||
+       evidence.length<10 ||
+       evidence.length>300 ||
+       this.reviewBusy() ||
+       this.store.loading() ||
+       !this.store.dashboard()?.appointmentActionsEnabled){
+      return;
+    }
+
+    this.reviewBusy.set(true);
+
+    try {
+      const saved=await this.store.mutate(
+        '/api/staff/calendly-exceptions/'+exception.exceptionId,
+        {
+          expectedVersion:exception.version,
+          evidence,
+          confirmed:true
+        },
+        'Exception resolution recorded.'
+      );
+
+      if(saved){
+        this.activeException.set(null);
+        this.reviewConfirmed.set(false);
+        this.resolutionEvidence.set('');
+      }else{
+        this.reviewConfirmed.set(false);
+
+        this.reviewError.set(
+          this.store.error() ||
+          'Exception could not be resolved.'
+        );
+      }
+
+    }finally{
+      this.reviewBusy.set(false);
+    }
+  }
+
 
   readonly filteredAppointments = computed(() =>
     filterAppointments(

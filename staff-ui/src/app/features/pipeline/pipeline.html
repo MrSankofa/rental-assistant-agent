@@ -146,6 +146,156 @@
           </div>
         </div>
 
+        @if (reviewError()) {
+          <p role="alert" class="reconciliation-warning">
+            {{ reviewError() }}
+          </p>
+        }
+
+        @if (activeAssociation(); as association) {
+          <section class="calendly-reconciliation"
+                   aria-label="Approve prospect association">
+
+            <div class="reconciliation-heading">
+              <strong>Prospect association</strong>
+              <button type="button"
+                      [disabled]="reviewBusy()"
+                      (click)="closeAppointmentReview()">
+                Close
+              </button>
+            </div>
+
+            @switch (association.status) {
+
+              @case ('pending') {
+                <p>
+                  Your approval has been recorded.
+                  The trusted worker will verify the appointment
+                  before changing the CRM.
+                </p>
+                <small>
+                  Processing normally occurs during the next
+                  successful hourly reconciliation run.
+                </small>
+              }
+
+              @case ('associated') {
+                <p>
+                  This association command completed.
+                  Review the current appointment and prospect
+                  records for their latest status.
+                </p>
+              }
+
+              @case ('eligible') {
+
+                <p>
+                  Proposed prospect:
+                  <strong>{{ association.prospectName }}</strong>
+                </p>
+
+                <p>
+                  {{ propertyLabel(association.propertyId || '') }}
+                  @if (association.startsAt) {
+                    · {{ formatDetroitTime(association.startsAt) }}
+                  }
+                </p>
+
+                <small>
+                  Candidate identified through the provider email,
+                  CRM identity registry and matching rental property.
+                </small>
+
+                <p>
+                  Approval requests association with this prospect.
+                  The worker will recheck the current appointment,
+                  contact and rental stage before saving.
+                  This does not approve a rental application.
+                </p>
+
+                <label>
+                  <input type="checkbox"
+                         [disabled]="reviewBusy()"
+                         [ngModel]="reviewConfirmed()"
+                         (ngModelChange)="reviewConfirmed.set($event)">
+                  I confirm this appointment belongs to this prospect.
+                </label>
+
+                <div class="view-toolbar">
+                  <button type="button"
+                          [disabled]="reviewBusy() ||
+                                      store.loading() ||
+                                      !reviewConfirmed()"
+                          (click)="approveAssociation()">
+                    Approve association
+                  </button>
+                </div>
+              }
+            }
+          </section>
+        }
+
+        @if (activeReview(); as review) {
+          <section class="calendly-reconciliation"
+                   aria-label="Confirm appointment purpose">
+
+            <div class="reconciliation-heading">
+              <strong>Confirm appointment purpose</strong>
+              <button type="button"
+                      [disabled]="reviewBusy()"
+                      (click)="closeAppointmentReview()">
+                Close
+              </button>
+            </div>
+
+            <p>
+              {{ review.displayName }}
+              · {{ propertyLabel(review.propertyId) }}
+              · {{ formatDetroitTime(review.startsAt) }}
+            </p>
+
+            <label>
+              Appointment purpose
+              <select
+                [disabled]="reviewBusy()"
+                [ngModel]="confirmedPurpose()"
+                (ngModelChange)="confirmedPurpose.set($event);
+                                 reviewConfirmed.set(false)">
+                <option value="property-tour">
+                  Rental property tour
+                </option>
+                <option value="other-appointment">
+                  Other appointment
+                </option>
+              </select>
+            </label>
+
+            <p>
+              This records your decision in the CRM.
+              It does not modify the Calendly appointment
+              or approve a rental applicant.
+            </p>
+
+            <label>
+              <input type="checkbox"
+                     [disabled]="reviewBusy()"
+                     [ngModel]="reviewConfirmed()"
+                     (ngModelChange)="reviewConfirmed.set($event)">
+              I reviewed this appointment and confirm its purpose.
+            </label>
+
+            <div class="view-toolbar">
+              <button type="button"
+                      [disabled]="reviewBusy() ||
+                                  store.loading() ||
+                                  !reviewConfirmed()"
+                      (click)="saveAppointmentReview()">
+                Save purpose confirmation
+              </button>
+            </div>
+          </section>
+        }
+
         <div class="reconciliation-issues">
           @for (appointment of
             filteredAppointments().slice(0,appointmentLimit());
@@ -169,7 +319,13 @@
                   {{ appointmentSourceLabel(appointment) }}
                   · {{ appointment.purpose === 'property-tour'
                     ? 'Rental tour'
-                    : 'Purpose unconfirmed' }}
+                    : appointment.purpose === 'other-appointment'
+                      ? 'Other appointment'
+                      : 'Purpose unconfirmed' }}
+
+                  @if (appointment.purposeSource === 'landlord-confirmed') {
+                    · Landlord confirmed
+                  }
                 </small>
 
                 @if (appointment.association === 'linked') {
@@ -186,6 +342,46 @@
                   <small>{{ reviewLabel(reason) }}</small>
                 }
               </div>
+
+              @if (
+                store.dashboard()?.appointmentActionsEnabled &&
+                appointment.source === 'calendly-provider' &&
+                appointment.providerFresh === true &&
+                ['upcoming','in-progress','elapsed']
+                  .includes(appointment.status)
+              ) {
+                <button type="button"
+                        [disabled]="reviewBusy() || store.loading()"
+                        (click)="openAppointmentReview(appointment.bookingId)">
+                  Review purpose
+                </button>
+              }
+
+              @if (
+                store.dashboard()?.associationActionsEnabled &&
+                appointment.source === 'calendly-provider' &&
+                appointment.providerFresh === true &&
+                (
+                  appointment.associationCommandStatus === 'pending' ||
+                  appointment.associationCommandStatus === 'associated' ||
+                  (
+                    appointment.association === 'unmatched' &&
+                    appointment.status === 'upcoming' &&
+                    appointment.purpose === 'property-tour' &&
+                    appointment.purposeSource === 'landlord-confirmed'
+                  )
+                )
+              ) {
+                <button type="button"
+                        [disabled]="reviewBusy() || store.loading()"
+                        (click)="openAssociation(appointment.bookingId)">
+                  {{ appointment.associationCommandStatus === 'pending'
+                    ? 'Check association request'
+                    : appointment.associationCommandStatus === 'associated'
+                      ? 'View association'
+                      : 'Review prospect match' }}
+                </button>
+              }
 
               @if (canOpenIssue(appointment.engagementId)) {
                 <div>
@@ -232,6 +428,69 @@
         <summary>
           <strong>Synchronization diagnostics</strong>
         </summary>
+
+        @if (activeException(); as exception) {
+          <section class="calendly-reconciliation"
+                   aria-label="Resolve synchronization exception">
+
+            <div class="reconciliation-heading">
+              <strong>Resolve synchronization exception</strong>
+              <button type="button"
+                      [disabled]="reviewBusy()"
+                      (click)="closeAppointmentReview()">
+                Close
+              </button>
+            </div>
+
+            <p>
+              {{ exception.classification.replaceAll('-',' ') }}
+              · {{ exception.status }}
+            </p>
+
+            <p>
+              Document what you verified or corrected.
+              If the discrepancy still exists, it may
+              be reopened by a later reconciliation run.
+            </p>
+
+            <label>
+              Resolution evidence
+              <textarea rows="3"
+                        maxlength="300"
+                        [disabled]="reviewBusy()"
+                        [ngModel]="resolutionEvidence()"
+                        (ngModelChange)="resolutionEvidence.set($event);
+                                         reviewConfirmed.set(false)">
+              </textarea>
+            </label>
+
+            <small>
+              Enter 10 to 300 characters.
+              Do not include payment credentials or private documents.
+            </small>
+
+            <label>
+              <input type="checkbox"
+                     [disabled]="reviewBusy()"
+                     [ngModel]="reviewConfirmed()"
+                     (ngModelChange)="reviewConfirmed.set($event)">
+              I confirm that I reviewed and addressed this discrepancy.
+            </label>
+
+            <div class="view-toolbar">
+              <button type="button"
+                      [disabled]="reviewBusy() ||
+                                  store.loading() ||
+                                  exception.status !== 'open' ||
+                                  !reviewConfirmed() ||
+                                  resolutionEvidence().trim().length < 10"
+                      (click)="saveExceptionResolution()">
+                Record resolution
+              </button>
+            </div>
+          </section>
+        }
+
 
         <div class="reconciliation-heading">
           <strong>CRM reconciliation records</strong>
@@ -297,6 +556,26 @@
                       @if (detail.classification !== issue.classification) {
                         <small>{{ detail.label }}</small>
                       }
+
+                      @if (store.dashboard()?.appointmentActionsEnabled) {
+                        <button type="button"
+                                [disabled]="reviewBusy() || store.loading()"
+                                (click)="openExceptionReview(detail.exceptionId)">
+                          Review exception
+                        </button>
+                      }
+
+                    }
+
+                    @if (
+                      store.dashboard()?.appointmentActionsEnabled &&
+                      issue.exceptionId
+                    ) {
+                      <button type="button"
+                              [disabled]="reviewBusy() || store.loading()"
+                              (click)="openExceptionReview(issue.exceptionId)">
+                        Review exception
+                      </button>
                     }
 
                     @if (issue.requiresResolutionReview) {
