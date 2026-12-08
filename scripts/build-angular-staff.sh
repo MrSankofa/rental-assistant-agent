@@ -1,58 +1,79 @@
 #!/usr/bin/env bash
 
-set -euo pipefail
+set -Eeuo pipefail
 
 cd "$(dirname "$0")/.."
 
 export NG_CLI_ANALYTICS=false
 
-(
-  cd staff-ui
-
-  npm run build -- --base-href=/staff-v3/
-)
+test "$(node -p 'process.versions.node.split(".")[0]')" = "22"
 
 SOURCE="staff-ui/dist/staff-ui/browser"
 TARGET="public/staff-v3"
 
-test -f "$SOURCE/index.html"
+test -f staff-ui/package-lock.json
+
+(
+  cd staff-ui
+
+  npm run build -- \
+    --configuration=production \
+    --base-href=/staff-v3/
+)
+
+node - "$SOURCE" <<'JS'
+const {
+  verifyDistribution
+} = require("./scripts/verify-angular-staff");
+
+verifyDistribution(process.argv[2]);
+
+console.log("ANGULAR_SOURCE_DISTRIBUTION_PASS");
+JS
 
 python3 <<'PY'
 from pathlib import Path
 import shutil
+import tempfile
 
-source=Path("staff-ui/dist/staff-ui/browser")
-target=Path("public/staff-v3")
+source = Path("staff-ui/dist/staff-ui/browser")
+target = Path("public/staff-v3")
 
-assert '<base href="/staff-v3/">' in (
-    source/"index.html"
-).read_text()
+assert source.is_dir()
+assert not source.is_symlink()
 
-allowed={
-    ".html",".js",".css",".ico",
-    ".png",".svg",".woff2"
-}
+target.parent.mkdir(parents=True, exist_ok=True)
 
-files=[
-    p for p in source.iterdir()
-    if p.is_file()
-    and not p.is_symlink()
-    and p.suffix in allowed
-]
-
-assert any(p.suffix==".js" for p in files)
-assert any(p.suffix==".css" for p in files)
+assert not target.is_symlink()
 
 if target.exists():
     assert target.is_dir()
-    assert not target.is_symlink()
-    shutil.rmtree(target)
 
-target.mkdir(parents=True)
+with tempfile.TemporaryDirectory(
+    prefix=".staff-v3-build-",
+    dir=target.parent
+) as temporary:
 
-for file in files:
-    shutil.copy2(file,target/file.name)
+    prepared = Path(temporary) / "prepared"
+    previous = Path(temporary) / "previous"
 
-print("ANGULAR_DISTRIBUTION_FILE_COUNT:",len(files))
-print("ANGULAR_PRIVATE_BASE_HREF_PASS")
+    shutil.copytree(source, prepared)
+
+    try:
+        if target.exists():
+            target.rename(previous)
+
+        prepared.rename(target)
+
+    except Exception:
+        if previous.exists() and not target.exists():
+            previous.rename(target)
+
+        raise
+
+print("ANGULAR_DISTRIBUTION_REPLACED_PASS")
 PY
+
+node scripts/verify-angular-staff.js "$SOURCE" "$TARGET"
+
+echo "ANGULAR_PRIVATE_BUILD_COMPLETE"

@@ -14,7 +14,11 @@
     "test": "jest --runInBand",
     "build": "tsc src/agent/tools.ts --module commonjs --target es2019 --outDir dist --skipLibCheck",
     "start": "node server.js",
-    "check:startup": "node --check server.js && node --check scripts/calendly-webhook-server.js"
+    "check:startup": "node --check server.js && node --check scripts/calendly-webhook-server.js",
+    "build:agent": "tsc src/agent/tools.ts --module commonjs --target es2019 --outDir dist --skipLibCheck",
+    "build:staff": "bash scripts/build-angular-staff.sh",
+    "verify:staff": "node scripts/verify-angular-staff.js",
+    "release:prepare": "npm run build:agent && npm run build:staff && npm run verify:staff && npm run check:startup"
   },
   "repository": {
     "type": "git",
