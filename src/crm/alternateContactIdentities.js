@@ -577,5 +577,13 @@ async function manageContactIdentity(
 module.exports={
   inspectContactIdentities,
   manageContactIdentity,
-  resolveReconciliationIdentity
+  resolveReconciliationIdentity,
+  // Shared internal transaction planning primitives.
+  authorize,
+  loadContact,
+  representations,
+  legacyId,
+  inspectOwnership,
+  recordsFor,
+  registryWrites
 };
