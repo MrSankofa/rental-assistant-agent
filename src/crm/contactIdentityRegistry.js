@@ -99,6 +99,7 @@ async function resolveIdentity(crm, input) {
   if (registered) {
     if (registered.value.scope !== crm.scope ||
         registered.value.revokedAt ||
+        registered.value.matchingOnly === true ||
         registered.value.type !== identity.type) {
       throw fail(409, "Identity requires reconciliation");
     }
