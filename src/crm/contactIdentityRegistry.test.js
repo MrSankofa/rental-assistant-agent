@@ -234,6 +234,10 @@ describe("Phase 26 contact identity registry", () => {
       "contacts", contactId
     );
 
-    expect(after).toEqual(before);
+    // Identity claims participate in the contact's
+    // atomic version boundary without modifying its data.
+    expect(after.value).toEqual(before.value);
+    expect(after.value.consent).toEqual(before.value.consent);
+    expect(after.version).not.toBe(before.version);
   });
 });

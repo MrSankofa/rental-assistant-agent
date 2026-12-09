@@ -20,14 +20,25 @@ function fingerprint(task, contact) {
 async function load(crm, task) {
   const e = await crm.store.get("engagements", task.engagementId);
   const c = e ? await crm.store.get("contacts", e.value.contactId) : null;
-  return { engagement: e?.value, contact: c?.value };
+  return {
+    engagement:e?.value,
+    contact:c?.value,
+    engagementRow:e,
+    contactRow:c
+  };
 }
 
 async function reserveProductionEmail(crm, taskId, {env={},now=new Date()}={}) {
   requireProduction(crm,env);
   const row = await crm.store.get("tasks",taskId);
   if (!row) return {reserved:false,reason:"task-missing"};
-  const {engagement,contact} = await load(crm,row.value);
+  const {
+    engagement,
+    contact,
+    engagementRow,
+    contactRow
+  } = await load(crm,row.value);
+
   const decision=authorizeProductionEmail({env,task:row.value,engagement,contact,now});
   if (!decision.allowed) return {reserved:false,reason:decision.reason};
   const updated = {
@@ -39,7 +50,41 @@ async function reserveProductionEmail(crm, taskId, {env={},now=new Date()}={}) {
       reservedAt:new Date(now).toISOString(),providerId:null
     }
   };
-  try { await crm.store.replace("tasks",taskId,updated,row.version); }
+  try {
+    if(!contactRow ||
+       !engagementRow ||
+       contact.id!==engagement.contactId ||
+       engagement.id!==row.value.engagementId){
+      return {
+        reserved:false,
+        reason:"recipient-ownership-changed"
+      };
+    }
+
+    await crm.store.commit([
+      {
+        operation:"replace",
+        collection:"contacts",
+        id:contact.id,
+        expectedVersion:contactRow.version,
+        value:contact
+      },
+      {
+        operation:"replace",
+        collection:"engagements",
+        id:engagement.id,
+        expectedVersion:engagementRow.version,
+        value:engagement
+      },
+      {
+        operation:"replace",
+        collection:"tasks",
+        id:taskId,
+        expectedVersion:row.version,
+        value:updated
+      }
+    ]);
+  }
   catch(error) {
     if(error instanceof StoreConflict)
       return {reserved:false,reason:"concurrent-claim"};

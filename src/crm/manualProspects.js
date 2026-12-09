@@ -324,6 +324,8 @@ async function prepareIntake(crm, prospect, actor) {
     if (row) {
       if (
         row.value.revokedAt ||
+        row.value.retiredAt ||
+        row.value.matchingOnly === true ||
         row.value.scope !== crm.scope ||
         row.value.contactId !== contactId ||
         row.value.type !== identity.type

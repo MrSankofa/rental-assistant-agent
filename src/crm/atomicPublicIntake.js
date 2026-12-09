@@ -154,6 +154,8 @@ async function prepare(crm, data, actor) {
         row.value.scope !== crm.scope ||
         row.value.contactId !== contactId ||
         row.value.type !== type ||
+        row.value.matchingOnly === true ||
+        row.value.retiredAt ||
         row.value.revokedAt
       ) {
         throw fail();

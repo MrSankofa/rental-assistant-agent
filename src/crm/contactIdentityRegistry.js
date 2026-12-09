@@ -109,8 +109,50 @@ async function resolveIdentity(crm, input) {
       registered.value.contactId
     );
 
-    if (!contact) {
+    if (!contact ||
+        contact.value.id!==registered.value.contactId ||
+        contact.value.archivedAt ||
+        (contact.value.scope &&
+         contact.value.scope!==crm.scope)) {
       throw fail(409, "Identity contact unavailable");
+    }
+
+    if(identity.type!=="external"){
+      const current=contact.value[identity.type];
+
+      if(typeof current!=="string" || !current){
+        throw fail(409,"Identity requires reconciliation");
+      }
+
+      let matches=false;
+
+      try{
+        matches=normalizeIdentity({
+          type:identity.type,
+          value:current
+        }).value===identity.value;
+
+        // The managed phone registry may contain
+        // equivalent legacy US phone representations.
+        if(!matches && identity.type==="phone"){
+          const {
+            normalizeAlternateIdentity
+          }=require("./alternateIdentityPolicy");
+
+          matches=normalizeAlternateIdentity({
+            type:"phone",
+            value:current
+          }).value===normalizeAlternateIdentity(
+            identity
+          ).value;
+        }
+      }catch(_){
+        matches=false;
+      }
+
+      if(!matches){
+        throw fail(409,"Identity requires reconciliation");
+      }
     }
 
     return {
@@ -157,6 +199,13 @@ async function resolveIdentity(crm, input) {
     }
   }
 
+  if(legacy.value.id!==contactId ||
+     legacy.value.archivedAt ||
+     (legacy.value.scope &&
+      legacy.value.scope!==crm.scope)){
+    throw fail(409,"Legacy identity requires review");
+  }
+
   const currentValue = legacy.value[identity.type];
 
   if (typeof currentValue !== "string" ||
@@ -201,8 +250,11 @@ async function claimIdentity(
     throw fail(404, "Contact not found");
   }
 
-  if (contact.value.archivedAt) {
-    throw fail(409, "Restore contact first");
+  if(contact.value.id!==contactId ||
+     contact.value.archivedAt ||
+     (contact.value.scope &&
+      contact.value.scope!==crm.scope)){
+    throw fail(409,"Contact requires reconciliation");
   }
 
   // A claim cannot add a new email or phone to a contact.
@@ -239,6 +291,13 @@ async function claimIdentity(
 
   try {
     await crm.store.commit([
+      {
+        operation:"replace",
+        collection:"contacts",
+        id:contactId,
+        expectedVersion:contact.version,
+        value:contact.value
+      },
       {
         operation: "create",
         collection: "contactidentities",
