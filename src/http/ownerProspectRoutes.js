@@ -1,5 +1,11 @@
 "use strict";
 
+const {
+  workloadActionsEnabled,
+  matchWorkloadPath,
+  executeWorkloadAction
+}=require("./prospectWorkloadRoutes");
+
 const {stagingStaffEnabled,liveStaffEnabled} =
   require("../crm/staff");
 
@@ -305,6 +311,8 @@ async function handleOwnerProspectRoute({
   const combinedPath=templatesPath ||
     catalogPath || personalizedPath || unitPath;
 
+  const workloadPath=matchWorkloadPath(pathname);
+
   const archiveList=
     pathname==="/api/staff/prospects/archived";
 
@@ -315,6 +323,7 @@ async function handleOwnerProspectRoute({
       !combinedPath &&
       !planningPath && !historyPath &&
       !progressPath &&
+      !workloadPath &&
       !appointmentActionPath) {
     return false;
   }
@@ -354,6 +363,13 @@ async function handleOwnerProspectRoute({
     crm.store?.databaseId !== expectedDatabase ||
     typeof verifyActor !== "function"
   ) {
+    reply(res,404,{error:"Not found"});
+    return true;
+  }
+
+  if(workloadPath &&
+     (!workloadActionsEnabled(env) ||
+      !prospectArchiveEnabled(env))){
     reply(res,404,{error:"Not found"});
     return true;
   }
@@ -408,6 +424,12 @@ async function handleOwnerProspectRoute({
   const deleteWriting=
     deleteTestPath && req.method==="POST";
 
+  const workloadReading=
+    workloadPath && req.method==="GET";
+
+  const workloadWriting=
+    workloadPath && req.method==="POST";
+
   const archiveReading=
     archivePath && req.method==="GET";
 
@@ -451,6 +473,7 @@ async function handleOwnerProspectRoute({
   if (!creating && !editing && !reading &&
       !tourReading && !tourWriting &&
       !archiveReading && !archiveWriting &&
+      !workloadReading && !workloadWriting &&
       !archiveListing &&
       !engagementReading && !engagementWriting &&
       !deleteReading && !deleteWriting &&
@@ -755,6 +778,38 @@ async function handleOwnerProspectRoute({
       }
 
       reply(res,200,{records:visible});
+      return true;
+    }
+
+    if(workloadReading || workloadWriting){
+      const id=workloadPath.engagementId;
+
+      const row=await crm.store.get(
+        "engagements",id
+      );
+
+      if(!row ||
+         row.value.archivedAt ||
+         row.value.domain!=="rental" ||
+         (row.value.scope &&
+          row.value.scope!==expectedScope)){
+        throw fail(404,"Engagement unavailable");
+      }
+
+      await loadContact(
+        crm,row.value.contactId,live
+      );
+
+      const result=await executeWorkloadAction({
+        crm,
+        env,
+        path:workloadPath,
+        method:req.method,
+        actor,
+        readBody:()=>readBody(req)
+      });
+
+      reply(res,200,result);
       return true;
     }
 

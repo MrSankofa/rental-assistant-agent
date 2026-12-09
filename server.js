@@ -432,6 +432,12 @@ const server = http.createServer(async (req, res) => {
 
 
 
+        dashboard.workloadActionsEnabled =
+          dashboard.ownerProspectsEnabled === true &&
+          require("./src/http/prospectWorkloadRoutes")
+            .workloadActionsEnabled(process.env) &&
+          prospectArchiveEnabled(process.env);
+
         dashboard.manualToursEnabled =
           manualToursEnabled(process.env);
 
