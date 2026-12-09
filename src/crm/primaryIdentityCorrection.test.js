@@ -1,0 +1,488 @@
+"use strict";
+
+const {CRM}=require("./workflows");
+
+const {
+  MemoryStore,
+  StoreConflict
+}=require("./storage");
+
+const {
+  identityId,
+  resolveIdentity
+}=require("./contactIdentityRegistry");
+
+const {
+  resolvePublicContactId
+}=require("./publicIdentityCompatibility");
+
+const {
+  createManualProspect
+}=require("./manualProspects");
+
+const {
+  inspectContactIdentities
+}=require("./alternateContactIdentities");
+
+const {
+  legacyContactId,
+  releasedIdentityContactId
+}=require("./canonicalIdentityRelease");
+
+const {
+  correctPrimaryIdentity
+}=require("./primaryIdentityCorrection");
+
+const actor="staff:accounts.google.com:123456789";
+
+const now=new Date(
+  "2026-12-09T20:35:00Z"
+);
+
+const original="incorrect@example.test";
+const corrected="correct@example.test";
+
+async function fixture({
+  scope="rental-staging",
+  type="email",
+  value=original
+}={}){
+  const crm=new CRM(
+    new MemoryStore(),scope
+  );
+
+  const contactId=legacyContactId(
+    scope,{type,value}
+  );
+
+  const engagementId="e_"+"a".repeat(40);
+
+  await crm.store.create(
+    "contacts",contactId,{
+      id:contactId,
+      scope,
+      name:"Fictional Original Prospect",
+      email:type==="email"?value:"",
+      phone:type==="phone"?value:"",
+      identityEpoch:"original-epoch",
+      preferredChannel:
+        type==="email"?"email":"sms",
+      consent:{
+        recording:true,
+        email:type==="email",
+        sms:type==="phone"
+      }
+    }
+  );
+
+  await crm.store.create(
+    "engagements",engagementId,{
+      id:engagementId,
+      contactId,
+      scope,
+      domain:"rental",
+      targetId:"virginia",
+      stage:"CONTACT_CAPTURED",
+      history:[{
+        stage:"CONTACT_CAPTURED",
+        actor
+      }]
+    }
+  );
+
+  async function change(
+    replacement=corrected,
+    overrides={}
+  ){
+    const inspection=
+      await inspectContactIdentities(
+        crm,contactId,{actor}
+      );
+
+    const primary=inspection.identities
+      .find(record=>
+        record.primary &&
+        record.type===type
+      );
+
+    return correctPrimaryIdentity(
+      crm,contactId,{
+        action:"correct",
+        identityId:primary.id,
+        value:replacement,
+        expectedVersion:inspection.version,
+        confirmed:true,
+        reason:"Correct fictional primary identity",
+        ...overrides
+      },{actor,now}
+    );
+  }
+
+  return {
+    crm,
+    contactId,
+    engagementId,
+    change
+  };
+}
+
+test("corrects primary email without changing contact ID",async()=>{
+  const f=await fixture();
+
+  const result=await f.change();
+
+  const row=await f.crm.store.get(
+    "contacts",f.contactId
+  );
+
+  expect(result.contactId)
+    .toBe(f.contactId);
+
+  expect(row.value.id)
+    .toBe(f.contactId);
+
+  expect(row.value.email)
+    .toBe(corrected);
+});
+
+test("preserves complete rental engagement",async()=>{
+  const f=await fixture();
+
+  const before=await f.crm.store.get(
+    "engagements",f.engagementId
+  );
+
+  await f.change();
+
+  expect(await f.crm.store.get(
+    "engagements",f.engagementId
+  )).toEqual(before);
+});
+
+test("rotates authentication identity epoch",async()=>{
+  const f=await fixture();
+
+  await f.change();
+
+  const contact=(await f.crm.store.get(
+    "contacts",f.contactId
+  )).value;
+
+  expect(contact.identityEpoch)
+    .not.toBe("original-epoch");
+});
+
+test("resets email consent and preferred channel",async()=>{
+  const f=await fixture();
+
+  await f.change();
+
+  const contact=(await f.crm.store.get(
+    "contacts",f.contactId
+  )).value;
+
+  expect(contact.consent.email).toBe(false);
+  expect(contact.consent.recording).toBe(true);
+
+  expect(contact.preferredChannel)
+    .toBe("none");
+});
+
+test("removes erroneous email from identity inventory",async()=>{
+  const f=await fixture();
+
+  await f.change();
+
+  const inspection=await inspectContactIdentities(
+    f.crm,f.contactId,{actor}
+  );
+
+  expect(inspection.identities.some(
+    record=>record.value===original
+  )).toBe(false);
+
+  expect(inspection.identities)
+    .toContainEqual(expect.objectContaining({
+      value:corrected,
+      primary:true
+    }));
+});
+
+test("corrected email resolves to original contact",async()=>{
+  const f=await fixture();
+
+  await f.change();
+
+  expect(await resolveIdentity(
+    f.crm,{
+      type:"email",
+      value:corrected
+    }
+  )).toMatchObject({
+    contactId:f.contactId
+  });
+});
+
+test("released incorrect email no longer resolves to original contact",async()=>{
+  const f=await fixture();
+
+  await f.change();
+
+  expect(await resolveIdentity(
+    f.crm,{
+      type:"email",
+      value:original
+    }
+  )).toBeNull();
+});
+
+test("public intake allocates separate ID for released email",async()=>{
+  const f=await fixture();
+
+  await f.change();
+
+  const allocation=await resolvePublicContactId(
+    f.crm,{
+      email:original,
+      phone:""
+    }
+  );
+
+  expect(allocation).toBe(
+    releasedIdentityContactId(
+      f.crm.scope,{
+        type:"email",
+        value:original
+      }
+    )
+  );
+
+  expect(allocation)
+    .not.toBe(f.contactId);
+});
+
+test("legitimate public inquiry creates an independent contact",async()=>{
+  const f=await fixture();
+
+  await f.change();
+
+  await f.crm.intake({
+    name:"Fictional Legitimate Owner",
+    email:original,
+    phone:"",
+    preferredChannel:"none",
+    domain:"rental",
+    targetId:"virginia",
+    source:"website",
+    interest:"Tour inquiry",
+    consent:{
+      recording:true,
+      email:false,
+      sms:false
+    }
+  });
+
+  const owner=await resolveIdentity(
+    f.crm,{
+      type:"email",
+      value:original
+    }
+  );
+
+  expect(owner.contactId)
+    .not.toBe(f.contactId);
+
+  const contact=await f.crm.store.get(
+    "contacts",owner.contactId
+  );
+
+  expect(contact.value.name)
+    .toBe("Fictional Legitimate Owner");
+
+  expect((await f.crm.store.get(
+    "contacts",f.contactId
+  )).value.email).toBe(corrected);
+});
+
+test("repeated public intake does not create duplicates",async()=>{
+  const f=await fixture();
+
+  await f.change();
+
+  const inquiry={
+    name:"Fictional Legitimate Owner",
+    email:original,
+    preferredChannel:"none",
+    domain:"rental",
+    targetId:"virginia",
+    source:"website",
+    interest:"Tour inquiry",
+    consent:{recording:true}
+  };
+
+  await f.crm.intake(inquiry);
+  await f.crm.intake(inquiry);
+
+  expect(await f.crm.store.list(
+    "contacts"
+  )).toHaveLength(2);
+});
+
+test("manual prospect creation supports released email",async()=>{
+  const f=await fixture();
+
+  await f.change();
+
+  const result=await createManualProspect(
+    f.crm,{
+      name:"Fictional Separate Prospect",
+      email:original,
+      phone:"",
+      source:"Zillow",
+      externalReference:"",
+      targetId:"virginia",
+      interest:"Tour inquiry",
+      notes:"",
+      recordingConfirmed:true
+    },{actor}
+  );
+
+  expect(result.contactId)
+    .not.toBe(f.contactId);
+
+  expect(result.contactCreated)
+    .toBe(true);
+});
+
+test("corrects a primary phone and resets SMS consent",async()=>{
+  const f=await fixture({
+    type:"phone",
+    value:"3135550100"
+  });
+
+  await f.change("3135550101");
+
+  const contact=(await f.crm.store.get(
+    "contacts",f.contactId
+  )).value;
+
+  expect(contact.phone)
+    .toBe("+13135550101");
+
+  expect(contact.consent.sms)
+    .toBe(false);
+
+  expect(contact.preferredChannel)
+    .toBe("none");
+});
+
+test("rejects replacement owned by another contact",async()=>{
+  const f=await fixture();
+
+  const id=legacyContactId(
+    f.crm.scope,{
+      type:"email",
+      value:corrected
+    }
+  );
+
+  await f.crm.store.create(
+    "contacts",id,{
+      id,
+      email:corrected,
+      scope:f.crm.scope
+    }
+  );
+
+  await expect(f.change())
+    .rejects.toHaveProperty("status",409);
+});
+
+test("rejects stale contact version",async()=>{
+  const f=await fixture();
+
+  await expect(f.change(corrected,{
+    expectedVersion:"stale"
+  })).rejects.toHaveProperty("status",409);
+});
+
+test("atomic conflict preserves original primary information",async()=>{
+  const f=await fixture();
+
+  const before=await f.crm.store.get(
+    "contacts",f.contactId
+  );
+
+  f.crm.store.commit=async()=>{
+    throw new StoreConflict();
+  };
+
+  await expect(f.change())
+    .rejects.toHaveProperty("status",409);
+
+  expect(await f.crm.store.get(
+    "contacts",f.contactId
+  )).toEqual(before);
+});
+
+test("active appointment requires coordinated review",async()=>{
+  const f=await fixture();
+
+  await f.crm.store.create(
+    "bookings","fictional-booking",{
+      id:"fictional-booking",
+      engagementId:f.engagementId,
+      status:"scheduled"
+    }
+  );
+
+  await expect(f.change())
+    .rejects.toHaveProperty("status",409);
+});
+
+test("unresolved delivery blocks primary correction",async()=>{
+  const f=await fixture();
+
+  await f.crm.store.create(
+    "tasks","fictional-delivery",{
+      id:"fictional-delivery",
+      engagementId:f.engagementId,
+      status:"delivery-reserved",
+      delivery:{status:"reserved"}
+    }
+  );
+
+  await expect(f.change())
+    .rejects.toHaveProperty("status",409);
+});
+
+test("production correction remains disabled",async()=>{
+  const f=await fixture({
+    scope:"rental-live"
+  });
+
+  await expect(f.change())
+    .rejects.toHaveProperty("status",409);
+});
+
+test("unexpected legacy mismatch remains blocked",async()=>{
+  const f=await fixture();
+
+  const row=await f.crm.store.get(
+    "contacts",f.contactId
+  );
+
+  await f.crm.store.replace(
+    "contacts",f.contactId,{
+      ...row.value,
+      email:corrected
+    },row.version
+  );
+
+  await expect(resolveIdentity(
+    f.crm,{
+      type:"email",
+      value:original
+    }
+  )).rejects.toHaveProperty("status",409);
+});

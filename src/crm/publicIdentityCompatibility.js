@@ -39,9 +39,38 @@ async function resolvePublicContactId(crm, contact) {
 
   if (owners.size > 1) throw fail();
 
-  const contactId = owners.size
+  let contactId = owners.size
     ? [...owners][0]
     : legacyId;
+
+  if(!owners.size){
+    const legacy=await crm.store.get(
+      "contacts",legacyId
+    );
+
+    if(
+      legacy &&
+      Array.isArray(
+        legacy.value.releasedLegacyIdentities
+      ) &&
+      legacy.value.releasedLegacyIdentities.length
+    ){
+      const {
+        inspectLegacyIdentityRelease
+      }=require("./canonicalIdentityRelease");
+
+      const release=await inspectLegacyIdentityRelease(
+        crm,{
+          type:contact.email?"email":"phone",
+          value:contact.email || contact.phone
+        }
+      );
+
+      if(release.released){
+        contactId=release.allocationId;
+      }
+    }
+  }
 
   const row = await crm.store.get(
     "contacts", contactId

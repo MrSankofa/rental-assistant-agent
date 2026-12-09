@@ -133,6 +133,30 @@ async function resolveIdentity(crm, input) {
 
   if (!legacy) return null;
 
+  // Only explicitly released legacy identities may
+  // bypass the deterministic contact key.
+  //
+  // Lazy import avoids a module initialization cycle.
+
+  if (
+    Array.isArray(legacy.value.releasedLegacyIdentities) &&
+    legacy.value.releasedLegacyIdentities.some(
+      marker=>marker.identityId===id
+    )
+  ) {
+    const {
+      inspectLegacyIdentityRelease
+    }=require("./canonicalIdentityRelease");
+
+    const release=await inspectLegacyIdentityRelease(
+      crm,identity
+    );
+
+    if(release.released){
+      return null;
+    }
+  }
+
   const currentValue = legacy.value[identity.type];
 
   if (typeof currentValue !== "string" ||

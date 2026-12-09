@@ -216,9 +216,41 @@ async function prepareIntake(crm, prospect, actor) {
     throw fail(409, "Conflicting prospect identities");
   }
 
-  const contactId = owners.size === 1
+  let contactId = owners.size === 1
     ? [...owners][0]
     : contactIdFor(crm.scope, prospect);
+
+  if(
+    owners.size===0 &&
+    (prospect.email || prospect.phone)
+  ){
+    const legacy=await crm.store.get(
+      "contacts",contactId
+    );
+
+    if(
+      legacy &&
+      Array.isArray(
+        legacy.value.releasedLegacyIdentities
+      ) &&
+      legacy.value.releasedLegacyIdentities.length
+    ){
+      const {
+        inspectLegacyIdentityRelease
+      }=require("./canonicalIdentityRelease");
+
+      const release=await inspectLegacyIdentityRelease(
+        crm,{
+          type:prospect.email?"email":"phone",
+          value:prospect.email || prospect.phone
+        }
+      );
+
+      if(release.released){
+        contactId=release.allocationId;
+      }
+    }
+  }
 
   const contactRow = await crm.store.get(
     "contacts", contactId
