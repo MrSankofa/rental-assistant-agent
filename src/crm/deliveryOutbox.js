@@ -1,4 +1,7 @@
 "use strict";
+const {
+  isContactDeferred
+}=require("./prospectWorkloadPolicy");
 // Durable outbox primitives ONLY. This module never makes HTTP calls or sends email.
 // No scheduled or public entrypoint imports these functions.
 const crypto=require("crypto");
@@ -12,6 +15,9 @@ function requireStaging(crm){
 }
 function messageEligible(task,engagement,contact,now=Date.now()){
   return Boolean(task&&engagement&&contact&&
+    !engagement.archivedAt&&
+    !contact.archivedAt&&
+    !isContactDeferred(engagement,new Date(now))&&
     task.id&&/^fu_[a-f0-9]{40}$/.test(task.id)&&
     task.status==="ready-for-automatic-delivery"&&
     task.routing==="autonomous"&&task.source==="scheduler"&&

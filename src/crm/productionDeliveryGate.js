@@ -1,4 +1,7 @@
 "use strict";
+const {
+  isContactDeferred
+}=require("./prospectWorkloadPolicy");
 const {routeFollowup} = require("./autonomyPolicy");
 
 const RELEASE = Object.freeze({
@@ -25,6 +28,10 @@ function authorizeProductionEmail({env={},task,engagement,contact,now=new Date()
   if (!task || !engagement || !contact) return deny("missing-record");
    if (engagement.archivedAt || contact.archivedAt)
      return deny("archived-prospect");
+
+  if(isContactDeferred(engagement,new Date(now))){
+    return deny("deferred-prospect");
+  }
   if (!/^fu_[0-9a-f]{40}$/.test(task.id||"") ||
       task.source!=="scheduler" ||
       task.policyVersion!=="rental-followup-v1" ||

@@ -1,13 +1,19 @@
 "use strict";
+const {
+  isContactDeferred,
+  isRoutineContactTask
+}=require("./prospectWorkloadPolicy");
 
 const crypto=require("crypto");
 const {StoreConflict}=require("./storage");
 
 async function createGuardedTask(
-  store,task,engagementRow
+  store,task,engagementRow,{now=new Date()}={}
 ){
   if(!engagementRow ||
      engagementRow.value.archivedAt ||
+     (isRoutineContactTask(task) &&
+      isContactDeferred(engagementRow.value,now)) ||
      engagementRow.value.id!==task.engagementId){
     return false;
   }

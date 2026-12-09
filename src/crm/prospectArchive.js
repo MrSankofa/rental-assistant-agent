@@ -356,6 +356,7 @@ async function changeArchiveState(
     ...e,
     sessionEpoch:
       crypto.randomBytes(16).toString("hex"),
+    deferredUntil:null,
     archivedAt:archiving?timestamp:null,
     archivedBy:archiving?actor:null,
     archiveReason:archiving?reason:"",

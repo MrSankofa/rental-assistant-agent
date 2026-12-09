@@ -1,4 +1,8 @@
 "use strict";
+const {
+  isContactDeferred,
+  protectedDeferredTask
+}=require("./prospectWorkloadPolicy");
 const { summarizePipeline } = require("./staffInsights");
 const {evaluatePossessionReadiness} = require("./possessionReadiness");
 
@@ -40,7 +44,7 @@ function legacyAdminEnabled(env) {
     env.CRM_REAL_INTAKE_ENABLED !== "true";
 }
 
-function summarizeDashboard(contacts, engagements, tasks, {deliveryMode="disabled", workspace="staging",actionsEnabled=false}={}) {
+function summarizeDashboard(contacts, engagements, tasks, {deliveryMode="disabled", workspace="staging",actionsEnabled=false,now=new Date()}={}) {
   const byId = new Map(contacts.map(c => [c.id, c]));
   const archivedIds=new Set(
     engagements
@@ -48,13 +52,31 @@ function summarizeDashboard(contacts, engagements, tasks, {deliveryMode="disable
       .map(e=>e.id)
   );
 
-  const pipeline = engagements
+  const protectedTaskIds=new Set(
+    tasks.filter(protectedDeferredTask)
+      .map(t=>t.engagementId)
+  );
+
+  const deferredIds=new Set(
+    engagements.filter(e=>
+      isContactDeferred(e,now) &&
+      !e.activeTourBookingId &&
+      !e.application &&
+      !e.handoff &&
+      !e.parallelMoveIn &&
+      !protectedTaskIds.has(e.id)
+    ).map(e=>e.id)
+  );
+
+  const allProspects = engagements
     .filter(e=>!archivedIds.has(e.id))
     .map(e => {
     const contact = byId.get(e.contactId);
     return {
       id:e.id, property:e.targetId, interest:e.interest||"", stage:e.stage,
       nextAction:e.nextAction||"", updatedAt:e.updatedAt, createdAt:e.createdAt,
+      deferredUntil:e.deferredUntil||null,
+      nextActionAt:e.nextActionAt||null,
       source:e.source||"",
       staffNotes:e.staffNotes||"",
       requestedOfferingId:e.requestedOfferingId||null,
@@ -69,6 +91,12 @@ function summarizeDashboard(contacts, engagements, tasks, {deliveryMode="disable
     };
   }).sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")));
 
+  const deferredProspects=allProspects
+    .filter(e=>deferredIds.has(e.id));
+
+  const pipeline=allProspects
+    .filter(e=>!deferredIds.has(e.id));
+
   const unreviewed = pipeline.filter(e => e.stage === "CONTACT_CAPTURED");
   return {
     workspace,
@@ -81,9 +109,13 @@ function summarizeDashboard(contacts, engagements, tasks, {deliveryMode="disable
       ) || null
     },
     pipeline,
+    deferredProspects,
     overview:summarizePipeline(pipeline),
     tasks:tasks
-      .filter(t=>!archivedIds.has(t.engagementId))
+      .filter(t=>
+        !archivedIds.has(t.engagementId) &&
+        !deferredIds.has(t.engagementId)
+      )
       .map(t => ({
       id:t.id,engagementId:t.engagementId,status:t.status,
       summary:t.summary,dueAt:t.dueAt,draft:t.draft||"",

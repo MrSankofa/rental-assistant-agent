@@ -301,7 +301,107 @@ async function resolveContactWork(
   };
 }
 
+async function returnDeferredProspect(
+  crm,engagementId,input,
+  {actor,now=new Date()}={}
+){
+  authorize(crm,actor);
+
+  if(!input ||
+     typeof input!=="object" ||
+     Array.isArray(input) ||
+     Object.keys(input).some(k=>
+       !["expectedVersion","confirmed","reason"].includes(k)
+     ) ||
+     input.confirmed!==true ||
+     typeof input.expectedVersion!=="string" ||
+     typeof input.reason!=="string" ||
+     input.reason.trim().length<3 ||
+     input.reason.length>300 ||
+     !(now instanceof Date) ||
+     !Number.isFinite(now.getTime())){
+    throw fail(400,"Confirmed return and reason required");
+  }
+
+  const row=await loadEngagement(crm,engagementId);
+  const e=row.value;
+
+  if(row.version!==input.expectedVersion){
+    throw fail(409,"Prospect changed; refresh and retry");
+  }
+
+  if(e.archivedAt ||
+     e.stage!=="CONTACT_CAPTURED" ||
+     !Number.isFinite(Date.parse(e.deferredUntil)) ||
+     Date.parse(e.deferredUntil)<=now.getTime()){
+    throw fail(409,"Prospect is not currently deferred");
+  }
+
+  const timestamp=now.toISOString();
+  const auditId=crypto.randomBytes(16).toString("hex");
+
+  const outcome={
+    action:"return-now",
+    at:timestamp,
+    actor,
+    reason:input.reason.trim(),
+    previousDeferredUntil:e.deferredUntil
+  };
+
+  try{
+    await crm.store.commit([
+      {
+        operation:"replace",
+        collection:"engagements",
+        id:engagementId,
+        expectedVersion:row.version,
+        value:{
+          ...e,
+          deferredUntil:null,
+          nextAction:"Review returned inquiry",
+          nextActionOwner:"staff",
+          nextActionAt:timestamp,
+          updatedAt:timestamp,
+          contactWorkHistory:[
+            ...(e.contactWorkHistory || []),
+            outcome
+          ]
+        }
+      },
+      {
+        operation:"create",
+        collection:"audits",
+        id:auditId,
+        value:{
+          id:auditId,
+          scope:crm.scope,
+          actor,
+          type:"deferred-prospect-returned",
+          entityId:engagementId,
+          at:timestamp,
+          details:outcome
+        }
+      }
+    ]);
+  }catch(error){
+    if(error instanceof StoreConflict){
+      throw fail(409,"Concurrent modification; refresh and retry");
+    }
+
+    throw error;
+  }
+
+  return {
+    engagementId,
+    stage:e.stage,
+    deferredUntil:null,
+    disposition:"active",
+    deliveryEnabled:false
+  };
+}
+
 module.exports={
+  returnDeferredProspect,
   inspectContactResolution,
   resolveContactWork
 };

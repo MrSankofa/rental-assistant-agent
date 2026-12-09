@@ -126,7 +126,41 @@ function validateContactResolution(input,now=new Date()){
   };
 }
 
+function isRoutineContactTask(task){
+  return task?.source==="scheduler" &&
+    task.policyVersion==="rental-followup-v1" &&
+    task.messagePurpose==="routine-rental-followup";
+}
+
+function isContactDeferred(prospect,now=new Date()){
+  return prospect?.stage==="CONTACT_CAPTURED" &&
+    isDeferred(prospect,now);
+}
+
+function protectedDeferredTask(task){
+  const safeDelivery=[
+    "not-sent","cancelled","disabled",
+    "accepted","delivered","sent"
+  ];
+
+  if(task.delivery &&
+     !safeDelivery.includes(task.delivery.status)){
+    return true;
+  }
+
+  if(["completed","cancelled"].includes(task.status)){
+    return false;
+  }
+
+  return !isRoutineContactTask(task) ||
+    !["pending-approval",
+      "ready-for-automatic-delivery"].includes(task.status);
+}
+
 module.exports={
+  isRoutineContactTask,
+  isContactDeferred,
+  protectedDeferredTask,
   workloadState,
   isDeferred,
   validateContactResolution,

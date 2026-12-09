@@ -1,4 +1,7 @@
 "use strict";
+const {
+  isContactDeferred
+}=require("./prospectWorkloadPolicy");
 const {createGuardedTask}=require("./guardedTaskCreation");
 const crypto = require("crypto");
 const { routeFollowup } = require("./autonomyPolicy");
@@ -38,9 +41,18 @@ async function generateFollowupTasks(crm, { now = new Date(), scope = crm.scope 
     results.inspected++;
     const policy = engagement.domain === "rental" ? POLICIES[engagement.stage] : null;
     const changed = time(engagement.updatedAt || engagement.createdAt);
+    const resumedAt=engagement.stage==="CONTACT_CAPTURED"
+      ?time(engagement.deferredUntil):NaN;
+
+    const dueAt=Math.max(
+      changed+policy?.delayHours*3600000,
+      Number.isFinite(resumedAt)?resumedAt:0
+    );
+
     if (engagement.archivedAt ||
+      isContactDeferred(engagement,new Date(timestamp)) ||
       !policy || !Number.isFinite(changed) ||
-      timestamp < changed + policy.delayHours * 3600000 ||
+      timestamp < dueAt ||
       !engagement.contactId || !engagement.id) {
       results.skipped++;
       continue;
@@ -51,6 +63,10 @@ async function generateFollowupTasks(crm, { now = new Date(), scope = crm.scope 
 
     if(!currentEngagement ||
        currentEngagement.value.archivedAt ||
+       isContactDeferred(
+         currentEngagement.value,new Date(timestamp)
+       ) ||
+       currentEngagement.value.deferredUntil!==engagement.deferredUntil ||
        currentEngagement.value.stage!==engagement.stage ||
        currentEngagement.value.contactId!==engagement.contactId ||
        currentEngagement.value.updatedAt!==engagement.updatedAt){
@@ -72,7 +88,7 @@ async function generateFollowupTasks(crm, { now = new Date(), scope = crm.scope 
       engagementId: engagement.id,
       owner: "staff",
       summary: policy.summary,
-      dueAt: new Date(changed + policy.delayHours * 3600000).toISOString(),
+      dueAt: new Date(dueAt).toISOString(),
       createdAt: new Date(timestamp).toISOString(),
       status: route === "autonomous" ? "ready-for-automatic-delivery" : "pending-approval",
       approved: false,
@@ -87,7 +103,7 @@ async function generateFollowupTasks(crm, { now = new Date(), scope = crm.scope 
       automatedDelivery: false // Actual delivery remains disabled until integration is verified.
     };
     const inserted=await createGuardedTask(
-      crm.store,task,currentEngagement
+      crm.store,task,currentEngagement,{now:new Date(timestamp)}
     );
     if (inserted) {
       results.created++;
