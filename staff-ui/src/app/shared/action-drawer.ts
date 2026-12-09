@@ -9,6 +9,9 @@ import {
 import { CrmStore } from '../core/crm-store';
 import { WorkspaceActions } from '../core/workspace-actions';
 
+import { ContactIdentityEditor }
+  from '../features/identities/contact-identity-editor';
+
 import { ContactResolutionEditor }
   from '../features/workload/contact-resolution-editor';
 
@@ -21,7 +24,7 @@ import { MessageEditor } from '../features/messages/message-editor';
 @Component({
   selector: 'crm-action-drawer',
   standalone: true,
-  imports: [ContactResolutionEditor, TourEditor, UnitEditor, MessageEditor, MilestoneEditor, PlanningEditor],
+  imports: [ContactIdentityEditor, ContactResolutionEditor, TourEditor, UnitEditor, MessageEditor, MilestoneEditor, PlanningEditor],
   template: `
     <dialog #drawer
             class="action-drawer"
@@ -52,6 +55,10 @@ import { MessageEditor } from '../features/messages/message-editor';
         }
 
         @switch (request.action) {
+          @case ('contact-identities') {
+            <crm-contact-identity-editor
+              [engagementId]="request.engagementId"/>
+          }
           @case ('contact-resolution') {
             <crm-contact-resolution-editor
               [engagementId]="request.engagementId"/>
@@ -91,6 +98,9 @@ export class ActionDrawer {
   readonly drawer =
     viewChild<ElementRef<HTMLDialogElement>>('drawer');
 
+  readonly contactIdentityEditor =
+    viewChild(ContactIdentityEditor);
+
   readonly contactResolutionEditor =
     viewChild(ContactResolutionEditor);
 
@@ -104,6 +114,7 @@ export class ActionDrawer {
 
   hasUnsavedChanges(): boolean {
     return !!(
+      this.contactIdentityEditor()?.hasUnsavedChanges() ||
       this.contactResolutionEditor()?.hasUnsavedChanges() ||
       this.tourEditor()?.hasUnsavedChanges() ||
       this.planningEditor()?.hasUnsavedChanges() ||
@@ -161,6 +172,7 @@ export class ActionDrawer {
 
   title(action: string): string {
     return ({
+      'contact-identities': 'Manage contact identities',
       'contact-resolution': 'Resolve contact work',
       planning: 'Edit move-in and milestone planning',
       milestone: 'Record rental milestone',
@@ -182,6 +194,7 @@ export class ActionDrawer {
 
   close(): void {
     if (this.store.loading() ||
+        this.contactIdentityEditor()?.loading() ||
         this.contactResolutionEditor()?.loading() ||
         this.messageEditor()?.busy() ||
         this.tourEditor()?.loading()) return;

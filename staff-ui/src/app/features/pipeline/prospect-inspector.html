@@ -1,4 +1,19 @@
 
+@if (store.dashboard()?.contactIdentitiesEnabled) {
+  <button type="button"
+          (click)="actions.open(
+            'contact-identities',prospect().id
+          )">
+    Manage contact identities
+  </button>
+
+  <p class="muted">
+    Use Manage contact identities to change email
+    addresses or phone numbers.
+  </p>
+}
+
+
 @if (store.dashboard()?.workloadActionsEnabled &&
      prospect().stage === 'CONTACT_CAPTURED') {
   <button type="button"

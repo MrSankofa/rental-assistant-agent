@@ -247,14 +247,17 @@ export class ProspectInspector {
     const full =
       this.store.dashboard()?.fullContactEditEnabled;
 
+    const managed =
+      this.store.dashboard()?.contactIdentitiesEnabled === true;
+
     try {
       const saved = await this.store.mutate(
         '/api/staff/prospects/' + record.contactId,
         {
           name: record.name,
-          ...(!live || full
+          ...(!managed && (!live || full)
             ? { email: record.email ?? '' } : {}),
-          ...(live && full
+          ...(!managed && live && full
             ? { phone: record.phone ?? '' } : {}),
           expectedVersion: record.version,
           confirmed: true

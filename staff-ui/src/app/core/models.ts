@@ -244,6 +244,7 @@ export interface Dashboard {
   pipeline: Prospect[];
   deferredProspects?: Prospect[];
   workloadActionsEnabled?: boolean;
+  contactIdentitiesEnabled?: boolean;
   tasks: StaffTask[];
   reminders: TourReminder[];
   ownerProspectsEnabled?: boolean;
