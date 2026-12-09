@@ -208,6 +208,24 @@ async function editContact(
 
   const previous = row.value;
 
+  // Once alternate identity management is established,
+  // primary contact changes must use that coordinated
+  // workflow rather than the legacy single-value editor.
+
+  if (
+    Array.isArray(previous.alternateIdentities) &&
+    previous.alternateIdentities.length > 0 &&
+    ["email", "phone"].some(type =>
+      Object.hasOwn(patch, type) &&
+      (previous[type] || "") !== patch[type]
+    )
+  ) {
+    throw fail(
+      409,
+      "Use Manage contact identities to change email or phone"
+    );
+  }
+
   if (
     previous.archivedAt ||
     (previous.scope && previous.scope !== crm.scope)

@@ -461,3 +461,50 @@ test("listing relay cannot be promoted to primary",async()=>{
     identityId:identity.id
   })).rejects.toHaveProperty("status",409);
 });
+
+test("legacy contact editor cannot bypass managed identities",async()=>{
+  const {editContact}=require("./contactEditing");
+
+  const f=await fixture();
+
+  await f.add();
+
+  const row=await f.contact();
+
+  await expect(editContact(
+    f.crm,f.contactId,{
+      email:"replacement@example.test",
+      expectedVersion:row.version,
+      confirmed:true
+    },{actor}
+  )).rejects.toHaveProperty("status",409);
+
+  expect((await f.contact()).value.email)
+    .toBe("relay@example.test");
+});
+
+test("legacy name correction remains available",async()=>{
+  const {editContact}=require("./contactEditing");
+
+  const f=await fixture();
+
+  await f.add();
+
+  const row=await f.contact();
+
+  await editContact(
+    f.crm,f.contactId,{
+      name:"Fictional Corrected Name",
+      expectedVersion:row.version,
+      confirmed:true
+    },{actor}
+  );
+
+  const after=await f.contact();
+
+  expect(after.value.name)
+    .toBe("Fictional Corrected Name");
+
+  expect(after.value.alternateIdentities)
+    .toEqual(row.value.alternateIdentities);
+});

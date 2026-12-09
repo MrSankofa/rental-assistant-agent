@@ -1,6 +1,12 @@
 "use strict";
 
 const {
+  identityActionsEnabled,
+  matchIdentityPath,
+  executeIdentityAction
+}=require("./contactIdentityRoutes");
+
+const {
   workloadActionsEnabled,
   matchWorkloadPath,
   executeWorkloadAction
@@ -311,6 +317,8 @@ async function handleOwnerProspectRoute({
   const combinedPath=templatesPath ||
     catalogPath || personalizedPath || unitPath;
 
+  const identityPath=matchIdentityPath(pathname);
+
   const workloadPath=matchWorkloadPath(pathname);
 
   const archiveList=
@@ -324,6 +332,7 @@ async function handleOwnerProspectRoute({
       !planningPath && !historyPath &&
       !progressPath &&
       !workloadPath &&
+      !identityPath &&
       !appointmentActionPath) {
     return false;
   }
@@ -363,6 +372,12 @@ async function handleOwnerProspectRoute({
     crm.store?.databaseId !== expectedDatabase ||
     typeof verifyActor !== "function"
   ) {
+    reply(res,404,{error:"Not found"});
+    return true;
+  }
+
+  if(identityPath &&
+     !identityActionsEnabled(env)){
     reply(res,404,{error:"Not found"});
     return true;
   }
@@ -424,6 +439,12 @@ async function handleOwnerProspectRoute({
   const deleteWriting=
     deleteTestPath && req.method==="POST";
 
+  const identityReading=
+    identityPath && req.method==="GET";
+
+  const identityWriting=
+    identityPath && req.method==="POST";
+
   const workloadReading=
     workloadPath && req.method==="GET";
 
@@ -474,6 +495,7 @@ async function handleOwnerProspectRoute({
       !tourReading && !tourWriting &&
       !archiveReading && !archiveWriting &&
       !workloadReading && !workloadWriting &&
+      !identityReading && !identityWriting &&
       !archiveListing &&
       !engagementReading && !engagementWriting &&
       !deleteReading && !deleteWriting &&
@@ -778,6 +800,38 @@ async function handleOwnerProspectRoute({
       }
 
       reply(res,200,{records:visible});
+      return true;
+    }
+
+    if(identityReading || identityWriting){
+      const id=identityPath.engagementId;
+
+      const row=await crm.store.get(
+        "engagements",id
+      );
+
+      if(!row ||
+         row.value.archivedAt ||
+         row.value.domain!=="rental" ||
+         (row.value.scope &&
+          row.value.scope!==expectedScope)){
+        throw fail(404,"Engagement unavailable");
+      }
+
+      await loadContact(
+        crm,row.value.contactId,live
+      );
+
+      const result=await executeIdentityAction({
+        crm,
+        env,
+        contactId:row.value.contactId,
+        method:req.method,
+        actor,
+        readBody:()=>readBody(req)
+      });
+
+      reply(res,200,result);
       return true;
     }
 

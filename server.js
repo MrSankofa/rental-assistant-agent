@@ -432,6 +432,11 @@ const server = http.createServer(async (req, res) => {
 
 
 
+        dashboard.contactIdentitiesEnabled =
+          dashboard.ownerProspectsEnabled === true &&
+          require("./src/http/contactIdentityRoutes")
+            .identityActionsEnabled(process.env);
+
         dashboard.workloadActionsEnabled =
           dashboard.ownerProspectsEnabled === true &&
           require("./src/http/prospectWorkloadRoutes")
