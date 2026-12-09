@@ -5,6 +5,8 @@ export interface Contact {
 }
 
 export interface Prospect {
+  deferredUntil?: string | null;
+  nextActionAt?: string | null;
   id: string;
   property: string;
   stage: string;
@@ -240,6 +242,8 @@ export interface OperationalBriefing {
 export interface Dashboard {
   workspace: string;
   pipeline: Prospect[];
+  deferredProspects?: Prospect[];
+  workloadActionsEnabled?: boolean;
   tasks: StaffTask[];
   reminders: TourReminder[];
   ownerProspectsEnabled?: boolean;

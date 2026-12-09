@@ -24,6 +24,10 @@ export class CrmStore {
     () => this.dashboard()?.pipeline ?? []
   );
 
+  readonly deferredProspects = computed(
+    () => this.dashboard()?.deferredProspects ?? []
+  );
+
   readonly selected = computed(
     () => this.prospects().find(
       p => p.id === this.selectedId()

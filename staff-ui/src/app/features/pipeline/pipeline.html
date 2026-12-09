@@ -184,6 +184,16 @@
                 </button>
               }
 
+              @if (canResolveContactWork(action.engagementId) &&
+                   !action.bookingId) {
+                <button type="button"
+                        (click)="resolveContactWork(
+                          action.engagementId
+                        )">
+                  Resolve contact work
+                </button>
+              }
+
               @if (canOpenIssue(action.engagementId)) {
                 <button type="button"
                         (click)="openIssue(action.engagementId)">

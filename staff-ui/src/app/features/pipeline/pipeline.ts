@@ -58,6 +58,21 @@ import { ProspectInspector } from './prospect-inspector';
   templateUrl: './pipeline.html'
 })
 export class Pipeline {
+  canResolveContactWork(id: string | null | undefined): boolean {
+    return !!id &&
+      this.store.dashboard()?.workloadActionsEnabled === true &&
+      this.store.prospects().some(
+        prospect => prospect.id === id &&
+          prospect.stage === 'CONTACT_CAPTURED'
+      );
+  }
+
+  resolveContactWork(id: string | null | undefined): void {
+    if (id && this.canResolveContactWork(id)) {
+      this.actions.open('contact-resolution',id);
+    }
+  }
+
   readonly store = inject(CrmStore);
   readonly actions = inject(WorkspaceActions);
   readonly menuId = signal<string | null>(null);

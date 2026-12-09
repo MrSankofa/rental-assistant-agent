@@ -1,3 +1,15 @@
+
+@if (store.dashboard()?.workloadActionsEnabled &&
+     prospect().stage === 'CONTACT_CAPTURED') {
+  <button type="button"
+          class="primary"
+          (click)="actions.open(
+            'contact-resolution',prospect().id
+          )">
+    Resolve contact work
+  </button>
+}
+
 <aside class="prospect-inspector surface">
   <div class="inspector-sticky-header">
   <header class="inspector-heading">

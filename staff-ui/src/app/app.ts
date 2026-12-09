@@ -2,6 +2,7 @@ import { effect } from '@angular/core';
 import {
   Component,
   OnInit,
+  DestroyRef,
   inject,
   signal
 } from '@angular/core';
@@ -13,6 +14,9 @@ import { WorkspaceNavigation } from './core/workspace-navigation';
 import { WorkspaceActions } from './core/workspace-actions';
 import { ActionDrawer } from './shared/action-drawer';
 import { MessageEditor } from './features/messages/message-editor';
+import { hasDueDeferral }
+  from './core/workload-policy';
+
 import { CrmStore } from './core/crm-store';
 
 import { Pipeline } from './features/pipeline/pipeline';
@@ -60,7 +64,7 @@ export class App implements OnInit {
     Messages: 'Prepare responses and personalized invitations.',
     Properties: 'Manage rental inventory, pricing and availability.',
     Leases: 'Prepare and review authorized lease documents.',
-    Archive: 'Manage active and archived inquiries.'
+    Archive: 'Manage active, deferred and archived inquiries.'
   };
 
   prospect = {
@@ -74,8 +78,33 @@ export class App implements OnInit {
     notes: ''
   };
 
+  private readonly destroyRef = inject(DestroyRef);
+
+  private workloadRefreshTimer:
+    ReturnType<typeof setInterval> | undefined;
+
   async ngOnInit(): Promise<void> {
     await this.refresh();
+
+    this.workloadRefreshTimer = setInterval(() => {
+      if (document.visibilityState !== 'visible' ||
+          this.store.loading() ||
+          this.actions.current() ||
+          this.drawerOpen() ||
+          !this.store.dashboard()?.workloadActionsEnabled) {
+        return;
+      }
+
+      if (hasDueDeferral(this.store.deferredProspects())) {
+        void this.store.reload();
+      }
+    }, 30000);
+
+    this.destroyRef.onDestroy(() => {
+      if (this.workloadRefreshTimer !== undefined) {
+        clearInterval(this.workloadRefreshTimer);
+      }
+    });
   }
 
   async refresh(): Promise<void> {

@@ -1,6 +1,8 @@
 import {
   Component,
   computed,
+  effect,
+  untracked,
   inject,
   signal
 } from '@angular/core';
@@ -18,6 +20,9 @@ import {
   propertyLabel
 } from '../../core/models';
 
+import { formatDetroitTime }
+  from '../../core/appointment-time';
+
 import { StatusChip } from '../../shared/status-chip';
 
 @Component({
@@ -30,6 +35,14 @@ import { StatusChip } from '../../shared/status-chip';
               (click)="changeMode('active')">
         Active ({{ store.prospects().length }})
       </button>
+      @if (store.dashboard()?.workloadActionsEnabled ||
+           store.deferredProspects().length) {
+        <button [class.active]="mode() === 'deferred'"
+                (click)="changeMode('deferred')">
+          Deferred ({{ store.deferredProspects().length }})
+        </button>
+      }
+
       <button [class.active]="mode() === 'archived'"
               (click)="changeMode('archived')">
         Archived
@@ -54,6 +67,21 @@ import { StatusChip } from '../../shared/status-chip';
               </span>
               <crm-status [stage]="p.stage"/>
             </button>
+          }
+        } @else if (mode() === 'deferred') {
+          @for (p of filteredDeferred(); track p.id) {
+            <button class="record-list-item"
+                    (click)="inspect(p)">
+              <span>
+                <strong>{{ p.contact?.name }}</strong>
+                <small>
+                  Returns {{ formatTime(p.deferredUntil || undefined) }}
+                </small>
+              </span>
+              <crm-status [stage]="p.stage"/>
+            </button>
+          } @empty {
+            <p class="empty">No deferred inquiries.</p>
           }
         } @else {
           @for (p of filteredArchived(); track p.engagementId) {
@@ -80,7 +108,19 @@ import { StatusChip } from '../../shared/status-chip';
           <h2>{{ p.contact?.name }}</h2>
           <crm-status [stage]="p.stage"/>
 
-          @if (inspection(); as result) {
+          @if (store.dashboard()?.workloadActionsEnabled &&
+               p.stage === 'CONTACT_CAPTURED') {
+            <button type="button"
+                    class="primary"
+                    (click)="actions.open('contact-resolution',p.id)">
+              {{ mode() === 'deferred'
+                ? 'Return now'
+                : 'Resolve contact work' }}
+            </button>
+          }
+
+          @if (mode() !== 'deferred' &&
+               inspection(); as result) {
             @if (result.canArchive) {
               <h3>Eligible for archive</h3>
               <p>Contact and rental history will be retained.</p>
@@ -94,7 +134,16 @@ import { StatusChip } from '../../shared/status-chip';
                 <article class="archive-blocker">
                   <strong>{{ reason }}</strong>
                   <p>{{ guidance(reason) }}</p>
-                  @if (isAppointmentRestriction(reason) &&
+                  @if (isTaskRestriction(reason) &&
+                       p.stage === 'CONTACT_CAPTURED' &&
+                       store.dashboard()?.workloadActionsEnabled) {
+                    <button type="button"
+                            (click)="actions.open(
+                              'contact-resolution',p.id
+                            )">
+                      Review outstanding work
+                    </button>
+                  } @else if (isAppointmentRestriction(reason) &&
                        store.dashboard()?.manualToursEnabled) {
                     <button (click)="actions.open('tour',p.id)">
                       Manage appointment
@@ -185,7 +234,8 @@ import { StatusChip } from '../../shared/status-chip';
           }
         }
 
-        @if (inspection()?.canArchive ||
+        @if ((mode() === 'active' &&
+              inspection()?.canArchive) ||
              (archivedSelection() && !archivedSelection()?.superseded)) {
           <label>Reason
             <textarea maxlength="300"
@@ -223,6 +273,40 @@ export class Archive {
     return /appointment|tour|booking/i.test(reason);
   }
   readonly propertyLabel = propertyLabel;
+  readonly formatTime = formatDetroitTime;
+
+  isTaskRestriction(reason: string): boolean {
+    return /task|delivery/i.test(reason);
+  }
+
+  constructor() {
+    effect(() => {
+      const dashboard = this.store.dashboard();
+
+      if (!dashboard) return;
+
+      untracked(() => {
+        const selected = this.selected();
+
+        if (!selected) return;
+
+        const rows = this.mode() === 'deferred'
+          ? this.store.deferredProspects()
+          : this.store.prospects();
+
+        const current = rows.find(p => p.id === selected.id);
+
+        if (!current) {
+          this.reset();
+          return;
+        }
+
+        if (!this.actions.current()) {
+          void this.inspect(current);
+        }
+      });
+    });
+  }
 
   readonly mode = signal('active');
   readonly search = signal('');
@@ -240,6 +324,13 @@ export class Archive {
     this.archived().filter(p =>
       [p.name,p.archiveReason,p.stage]
         .join(' ').toLowerCase()
+        .includes(this.search().toLowerCase())
+    )
+  );
+
+  readonly filteredDeferred = computed(() =>
+    this.store.deferredProspects().filter(p =>
+      (p.contact?.name ?? '').toLowerCase()
         .includes(this.search().toLowerCase())
     )
   );
@@ -372,6 +463,8 @@ export class Archive {
     const sequence = this.sequence;
 
     this.selected.set(p);
+
+    if (this.mode() === 'deferred') return;
 
     try {
       const result =
