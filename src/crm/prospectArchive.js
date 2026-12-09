@@ -97,7 +97,9 @@ async function loadEngagement(crm,engagementId){
   return row;
 }
 
-async function archiveBlockers(crm,engagement){
+async function archiveBlockers(
+  crm,engagement,{resolvedTasks=new Map()}={}
+){
   const blockers=[];
 
   const releaseBlocker=archiveReleaseBlocker(
@@ -133,7 +135,8 @@ async function archiveBlockers(crm,engagement){
     );
   }
 
-  const tasks=await completeList(crm,"tasks");
+  const tasks=(await completeList(crm,"tasks"))
+    .map(task=>resolvedTasks.get(task.id) || task);
 
   if(tasks.some(t=>
     t.engagementId===engagement.id &&
@@ -428,6 +431,10 @@ async function changeArchiveState(
 }
 
 module.exports={
+  authorize,
+  loadEngagement,
+  completeList,
+  archiveBlockers,
   inspectArchive,
   listArchivedProspects,
   changeArchiveState
