@@ -165,14 +165,16 @@
         <label>Email
           <input name="email" type="email"
                  [(ngModel)]="c.email"
-                 [disabled]="store.dashboard()?.workspace === 'live'
-                    && !store.dashboard()?.fullContactEditEnabled">
+                 [disabled]="store.dashboard()?.contactIdentitiesEnabled ||
+                    (store.dashboard()?.workspace === 'live'
+                    && !store.dashboard()?.fullContactEditEnabled)">
         </label>
 
         <label>Phone
           <input name="phone" type="tel"
                  [(ngModel)]="c.phone"
-                 [disabled]="store.dashboard()?.workspace !== 'live'
+                 [disabled]="store.dashboard()?.contactIdentitiesEnabled ||
+                   store.dashboard()?.workspace !== 'live'
                    || !store.dashboard()?.fullContactEditEnabled">
         </label>
 
