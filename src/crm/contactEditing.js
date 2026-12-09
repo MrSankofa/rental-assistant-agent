@@ -208,6 +208,22 @@ async function editContact(
 
   const previous = row.value;
 
+  const {
+    identitySuspended
+  }=require("./contactIdentitySuspension");
+
+  if(["email","phone"].some(type=>
+    Object.hasOwn(patch,type) &&
+    (previous[type] || "")!==patch[type] &&
+    identitySuspended(previous,type)
+  )){
+    throw fail(
+      409,
+      "Use identity correction to replace the suspended contact method"
+    );
+  }
+
+
   // Once alternate identity management is established,
   // primary contact changes must use that coordinated
   // workflow rather than the legacy single-value editor.

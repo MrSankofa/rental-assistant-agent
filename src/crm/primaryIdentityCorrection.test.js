@@ -743,3 +743,189 @@ test("correction audit records whether suspension was cleared",async()=>{
     })
   );
 });
+
+const {
+  manageContactIdentity
+}=require("./alternateContactIdentities");
+
+const {
+  editContact
+}=require("./contactEditing");
+
+const {
+  issueReturnLink,
+  exchangeReturnLink
+}=require("./prospectIdentity");
+
+test("legacy editing cannot replace a suspended primary email",async()=>{
+  const f=await fixture();
+
+  await suspendForCorrection(f);
+
+  const before=await f.crm.store.get(
+    "contacts",f.contactId
+  );
+
+  await expect(editContact(
+    f.crm,
+    f.contactId,{
+      email:"replacement@example.test",
+      expectedVersion:before.version,
+      confirmed:true
+    },{actor,now}
+  )).rejects.toHaveProperty("status",409);
+
+  expect(await f.crm.store.get(
+    "contacts",f.contactId
+  )).toEqual(before);
+});
+
+test("unrelated name editing remains available during suspension",async()=>{
+  const f=await fixture();
+
+  await suspendForCorrection(f);
+
+  const before=await f.crm.store.get(
+    "contacts",f.contactId
+  );
+
+  await editContact(
+    f.crm,f.contactId,{
+      name:"Fictional Updated Prospect",
+      expectedVersion:before.version,
+      confirmed:true
+    },{actor,now}
+  );
+
+  const after=await f.crm.store.get(
+    "contacts",f.contactId
+  );
+
+  expect(after.value.name)
+    .toBe("Fictional Updated Prospect");
+
+  expect(after.value.identitySuspensions)
+    .toEqual(before.value.identitySuspensions);
+
+  expect(after.value.identityEpoch)
+    .toBe(before.value.identityEpoch);
+});
+
+test("alternate promotion cannot bypass primary identity suspension",async()=>{
+  const f=await fixture();
+
+  const before=await inspectContactIdentities(
+    f.crm,f.contactId,{actor}
+  );
+
+  const added=await manageContactIdentity(
+    f.crm,f.contactId,{
+      action:"add",
+      type:"email",
+      value:"alternate@example.test",
+      purpose:"personal",
+      expectedVersion:before.version,
+      confirmed:true,
+      reason:"Fictional alternate contact method"
+    },{actor,now}
+  );
+
+  await suspendForCorrection(f);
+
+  const suspended=await f.crm.store.get(
+    "contacts",f.contactId
+  );
+
+  await expect(manageContactIdentity(
+    f.crm,f.contactId,{
+      action:"make-primary",
+      identityId:added.identityId,
+      expectedVersion:suspended.version,
+      confirmed:true,
+      reason:"Fictional primary promotion"
+    },{actor,now}
+  )).rejects.toHaveProperty("status",409);
+
+  expect(await f.crm.store.get(
+    "contacts",f.contactId
+  )).toEqual(suspended);
+});
+
+test("active return link remains a protected dependency",async()=>{
+  const f=await fixture();
+
+  await issueReturnLink(
+    f.crm.store,{
+      contactId:f.contactId,
+      engagementId:f.engagementId,
+      email:original
+    },{clock:()=>now.getTime()}
+  );
+
+  await expect(f.change())
+    .rejects.toHaveProperty("status",409);
+});
+
+test("suspension-invalidated return link no longer blocks correction",async()=>{
+  const f=await fixture();
+
+  const link=await issueReturnLink(
+    f.crm.store,{
+      contactId:f.contactId,
+      engagementId:f.engagementId,
+      email:original
+    },{clock:()=>now.getTime()}
+  );
+
+  await suspendForCorrection(f);
+
+  await f.change();
+
+  const contact=(await f.crm.store.get(
+    "contacts",f.contactId
+  )).value;
+
+  expect(contact.email).toBe(corrected);
+
+  await expect(exchangeReturnLink(
+    f.crm.store,link.token,{
+      clock:()=>now.getTime()
+    }
+  )).rejects.toHaveProperty("status",401);
+});
+
+test("suspension-invalidated session no longer blocks correction",async()=>{
+  const f=await fixture();
+
+  const link=await issueReturnLink(
+    f.crm.store,{
+      contactId:f.contactId,
+      engagementId:f.engagementId,
+      email:original
+    },{clock:()=>now.getTime()}
+  );
+
+  const session=await exchangeReturnLink(
+    f.crm.store,link.token,{
+      clock:()=>now.getTime()
+    }
+  );
+
+  await suspendForCorrection(f);
+
+  await f.change();
+
+  const {
+    getProspectContext
+  }=require("./prospectIdentity");
+
+  await expect(getProspectContext(
+    f.crm.store,session.sessionToken,{
+      clock:()=>now.getTime()
+    }
+  )).rejects.toHaveProperty("status",403);
+
+  expect((await f.crm.store.get(
+    "contacts",f.contactId
+  )).value.email).toBe(corrected);
+});

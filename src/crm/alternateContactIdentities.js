@@ -397,6 +397,26 @@ async function manageContactIdentity(
 
   let affected;
 
+  if(operation.action==="make-primary"){
+    const {
+      identitySuspended
+    }=require("./contactIdentitySuspension");
+
+    const target=recordsFor(
+      crm,row.value
+    ).find(record=>
+      record.id===operation.identityId
+    );
+
+    if(target &&
+       identitySuspended(row.value,target.type)){
+      throw fail(
+        409,
+        "Use identity correction before replacing a suspended primary identity"
+      );
+    }
+  }
+
   if(operation.action==="add"){
     const id=identityFingerprint(
       crm.scope,operation.identity

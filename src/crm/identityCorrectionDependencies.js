@@ -372,12 +372,39 @@ async function inspectIdentityDependencyRecords(
       expires>now.getTime();
   }
 
+  function authenticationEpochsCurrent(record){
+    const contact=data.contacts.find(
+      item=>item.id===record.contactId
+    );
+
+    const engagement=data.engagements.find(
+      item=>item.id===record.engagementId
+    );
+
+    // Missing or inconsistent dependency records must
+    // remain protected rather than presumed invalid.
+
+    if(!contact ||
+       !engagement ||
+       engagement.contactId!==contact.id){
+      return true;
+    }
+
+    return (
+      (record.identityEpoch || null)===
+        (contact.identityEpoch || null) &&
+      (record.sessionEpoch || null)===
+        (engagement.sessionEpoch || null)
+    );
+  }
+
   for(const link of data.returnlinks){
     if(!related(link)) continue;
 
     if(!link.consumedAt &&
        !link.revokedAt &&
-       potentiallyActive(link)){
+       potentiallyActive(link) &&
+       authenticationEpochsCurrent(link)){
       result.activeAuthentication=true;
 
       observe(
@@ -392,7 +419,8 @@ async function inspectIdentityDependencyRecords(
     if(!related(session)) continue;
 
     if(!session.revokedAt &&
-       potentiallyActive(session)){
+       potentiallyActive(session) &&
+       authenticationEpochsCurrent(session)){
       result.activeAuthentication=true;
 
       observe(
