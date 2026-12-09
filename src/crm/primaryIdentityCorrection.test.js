@@ -486,3 +486,260 @@ test("unexpected legacy mismatch remains blocked",async()=>{
     }
   )).rejects.toHaveProperty("status",409);
 });
+
+const {
+  identitySuspended,
+  suspendPrimaryIdentity
+}=require("./contactIdentitySuspension");
+
+async function suspendForCorrection(
+  f,type="email"
+){
+  const row=await f.crm.store.get(
+    "contacts",f.contactId
+  );
+
+  return suspendPrimaryIdentity(
+    f.crm,f.contactId,{
+      type,
+      expectedVersion:row.version,
+      confirmed:true,
+      reason:"Fictional incorrect identity review"
+    },{actor,now}
+  );
+}
+
+test("correcting suspended email clears obsolete suspension",async()=>{
+  const f=await fixture();
+
+  await suspendForCorrection(f);
+
+  await f.change();
+
+  const contact=(await f.crm.store.get(
+    "contacts",f.contactId
+  )).value;
+
+  expect(contact.email).toBe(corrected);
+
+  expect(identitySuspended(
+    contact,"email"
+  )).toBe(false);
+
+  expect(contact.consent.email)
+    .toBe(false);
+});
+
+test("corrected email becomes eligible for identity resolution",async()=>{
+  const f=await fixture();
+
+  await suspendForCorrection(f);
+
+  await f.change();
+
+  expect(await resolveIdentity(
+    f.crm,{
+      type:"email",
+      value:corrected
+    }
+  )).toMatchObject({
+    contactId:f.contactId
+  });
+});
+
+test("released suspended identity no longer resolves to original contact",async()=>{
+  const f=await fixture();
+
+  await suspendForCorrection(f);
+
+  await f.change();
+
+  expect(await resolveIdentity(
+    f.crm,{
+      type:"email",
+      value:original
+    }
+  )).toBeNull();
+});
+
+test("suspended phone can be corrected without retaining obsolete suspension",async()=>{
+  const f=await fixture({
+    type:"phone",
+    value:"3135550100"
+  });
+
+  await suspendForCorrection(
+    f,"phone"
+  );
+
+  await f.change("3135550101");
+
+  const contact=(await f.crm.store.get(
+    "contacts",f.contactId
+  )).value;
+
+  expect(contact.phone)
+    .toBe("+13135550101");
+
+  expect(identitySuspended(
+    contact,"phone"
+  )).toBe(false);
+
+  expect(contact.consent.sms)
+    .toBe(false);
+});
+
+test("email correction preserves independent phone suspension",async()=>{
+  const f=await fixture();
+
+  const row=await f.crm.store.get(
+    "contacts",f.contactId
+  );
+
+  await f.crm.store.replace(
+    "contacts",f.contactId,{
+      ...row.value,
+      phone:"+13135550100"
+    },row.version
+  );
+
+  await suspendForCorrection(f,"phone");
+  await suspendForCorrection(f,"email");
+
+  const before=(await f.crm.store.get(
+    "contacts",f.contactId
+  )).value;
+
+  await f.change();
+
+  const after=(await f.crm.store.get(
+    "contacts",f.contactId
+  )).value;
+
+  expect(after.identitySuspensions.phone)
+    .toEqual(before.identitySuspensions.phone);
+
+  expect(identitySuspended(
+    after,"phone"
+  )).toBe(true);
+
+  expect(identitySuspended(
+    after,"email"
+  )).toBe(false);
+});
+
+test("correction never clears existing opt-out preferences",async()=>{
+  const f=await fixture();
+
+  const row=await f.crm.store.get(
+    "contacts",f.contactId
+  );
+
+  await f.crm.store.replace(
+    "contacts",f.contactId,{
+      ...row.value,
+      doNotContact:true,
+      optedOutAt:now.toISOString()
+    },row.version
+  );
+
+  await suspendForCorrection(f);
+
+  await f.change();
+
+  const contact=(await f.crm.store.get(
+    "contacts",f.contactId
+  )).value;
+
+  expect(contact.doNotContact).toBe(true);
+
+  expect(contact.optedOutAt)
+    .toBe(now.toISOString());
+
+  expect(contact.consent.email).toBe(false);
+});
+
+test("rejects suspension fingerprint mismatch",async()=>{
+  const f=await fixture();
+
+  await suspendForCorrection(f);
+
+  const row=await f.crm.store.get(
+    "contacts",f.contactId
+  );
+
+  await f.crm.store.replace(
+    "contacts",f.contactId,{
+      ...row.value,
+      identitySuspensions:{
+        email:{
+          ...row.value.identitySuspensions.email,
+          identityId:"ci_"+"b".repeat(40)
+        }
+      }
+    },row.version
+  );
+
+  await expect(f.change())
+    .rejects.toHaveProperty("status",409);
+});
+
+test("malformed suspension inventory cannot be silently cleared",async()=>{
+  const f=await fixture();
+
+  const row=await f.crm.store.get(
+    "contacts",f.contactId
+  );
+
+  await f.crm.store.replace(
+    "contacts",f.contactId,{
+      ...row.value,
+      identitySuspensions:"invalid"
+    },row.version
+  );
+
+  await expect(f.change())
+    .rejects.toHaveProperty("status",409);
+});
+
+test("correction conflict preserves existing suspension",async()=>{
+  const f=await fixture();
+
+  await suspendForCorrection(f);
+
+  const before=await f.crm.store.get(
+    "contacts",f.contactId
+  );
+
+  f.crm.store.commit=async()=>{
+    throw new StoreConflict();
+  };
+
+  await expect(f.change())
+    .rejects.toHaveProperty("status",409);
+
+  expect(await f.crm.store.get(
+    "contacts",f.contactId
+  )).toEqual(before);
+});
+
+test("correction audit records whether suspension was cleared",async()=>{
+  const f=await fixture();
+
+  await suspendForCorrection(f);
+
+  await f.change();
+
+  const audits=await f.crm.store.list(
+    "audits"
+  );
+
+  expect(audits).toContainEqual(
+    expect.objectContaining({
+      type:"incorrect-primary-identity-corrected",
+      details:expect.objectContaining({
+        suspensionCleared:true
+      })
+    })
+  );
+});

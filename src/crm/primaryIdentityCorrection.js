@@ -110,6 +110,54 @@ async function correctPrimaryIdentity(
     );
   }
 
+  const suspensionInventory=
+    row.value.identitySuspensions;
+
+  if(
+    suspensionInventory!==undefined &&
+    suspensionInventory!==null &&
+    (
+      typeof suspensionInventory!=="object" ||
+      Array.isArray(suspensionInventory)
+    )
+  ){
+    throw fail(
+      409,
+      "Identity suspension inventory requires review"
+    );
+  }
+
+  const nextSuspensions={
+    ...(suspensionInventory || {})
+  };
+
+  const suspensionCleared=
+    Object.hasOwn(
+      nextSuspensions,
+      selected.type
+    );
+
+  if(suspensionCleared){
+    const suspension=
+      nextSuspensions[selected.type];
+
+    if(!suspension ||
+       suspension.identityId!==selected.id ||
+       typeof suspension.suspendedAt!=="string" ||
+       !Number.isFinite(
+         Date.parse(suspension.suspendedAt)
+       ) ||
+       !/^staff:accounts\.google\.com:[0-9]{6,30}$/
+         .test(suspension.suspendedBy || "")){
+      throw fail(
+        409,
+        "Suspended identity requires reconciliation"
+      );
+    }
+
+    delete nextSuspensions[selected.type];
+  }
+
   const identity=normalizeAlternateIdentity({
     type:selected.type,
     value:operation.value
@@ -285,6 +333,7 @@ async function correctPrimaryIdentity(
       replacement
     ],
     releasedLegacyIdentities:releases,
+    identitySuspensions:nextSuspensions,
     identityEpoch:crypto
       .randomBytes(20).toString("hex"),
     consent:{
@@ -326,7 +375,8 @@ async function correctPrimaryIdentity(
           replacementIdentityId:replacementId,
           ownershipReleased:true,
           identityEpochRotated:true,
-          consentReset:true
+          consentReset:true,
+          suspensionCleared
         }
       }
     }
@@ -352,6 +402,7 @@ async function correctPrimaryIdentity(
     ownershipReleased:true,
     identityEpochRotated:true,
     consentReset:true,
+    suspensionCleared,
     deliveryEnabled:false
   };
 }
