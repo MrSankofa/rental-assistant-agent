@@ -1,4 +1,8 @@
 "use strict";
+
+const {
+  identitySuspended
+}=require("./contactIdentitySuspension");
 const {
   isContactDeferred
 }=require("./prospectWorkloadPolicy");
@@ -55,6 +59,9 @@ function authorizeProductionEmail({env={},task,engagement,contact,now=new Date()
       task.draft.length>1000 ||
       /[\u0000-\u001f]/.test(task.draft))
     return deny("message-not-approved");
+  if (identitySuspended(contact,"email"))
+    return deny("identity-suspended");
+
   if (contact.consent?.recording!==true ||
       contact.consent?.email!==true ||
       contact.preferredChannel!=="email" ||

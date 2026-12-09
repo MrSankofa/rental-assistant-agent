@@ -1,4 +1,8 @@
 "use strict";
+
+const {
+  identitySuspended
+}=require("./contactIdentitySuspension");
 const {issueReturnLink} = require("./prospectIdentity");
 const {StoreConflict} = require("./storage");
 const {planTourMessages} = require("./prospectTourMessages");
@@ -30,6 +34,7 @@ function eligible({task,booking,engagement,contact,now}) {
       task.routing!=="staff-review" ||
       task.bookingId!==booking?.id || task.engagementId!==engagement?.id ||
       task.recipientContactId!==contact?.id ||
+      identitySuspended(contact,"email") ||
       !EMAIL.test(contact?.email||"") ||
       contact?.consent?.email!==true ||
       contact?.consent?.recording!==true ||

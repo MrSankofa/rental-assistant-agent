@@ -1,4 +1,8 @@
 "use strict";
+
+const {
+  identitySuspended
+}=require("./contactIdentitySuspension");
 // Phase 22D delivery state machine: provider-independent, no live send entrypoint.
 const crypto=require("node:crypto");
 const {StoreConflict}=require("./storage");
@@ -45,6 +49,9 @@ function eligible(task,{booking,engagement,contact},now){
     engagement.domain!=="rental" || engagement.targetId!==booking.propertyId ||
     engagement.stage!=="TOUR_SCHEDULED" || engagement.optedOutAt || engagement.needsStaffReview)
   return "engagement-changed";
+ if(identitySuspended(contact,"email"))
+  return "identity-suspended";
+
  if(!contact || contact.id!==task.recipientContactId || contact.preferredChannel!=="email" ||
     !EMAIL.test(contact.email||"") || contact.consent?.recording!==true ||
     contact.consent?.email!==true || contact.doNotContact===true || contact.optedOutAt)

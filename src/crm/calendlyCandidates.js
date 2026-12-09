@@ -1,5 +1,9 @@
 "use strict";
 
+const {
+  identitySuspended
+}=require("./contactIdentitySuspension");
+
 const crypto = require("crypto");
 
 const { resolveIdentity } =
@@ -60,6 +64,7 @@ async function loadApprovedPropertyCandidates(
   if (!contact ||
       contact.id !== contactId ||
       contact.archivedAt ||
+      identitySuspended(contact,"email") ||
       (contact.scope && contact.scope !== crm.scope) ||
       contact.email?.trim().toLowerCase() !== email) {
     return empty();
@@ -124,6 +129,7 @@ function makeCalendlyCandidateLookup(crm) {
 
     if (!contactRow ||
         contactRow.value.id !== contactId ||
+        identitySuspended(contactRow.value,"email") ||
         contactRow.value.email?.trim().toLowerCase() !== normalized) {
       return {
         complete: true,

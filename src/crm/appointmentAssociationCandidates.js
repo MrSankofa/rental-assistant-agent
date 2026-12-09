@@ -1,5 +1,9 @@
 "use strict";
 
+const {
+  identitySuspended
+}=require("./contactIdentitySuspension");
+
 const crypto=require("crypto");
 
 const {
@@ -78,6 +82,7 @@ function eligibleContact(
     !contact.archivedAt &&
     (!contact.scope ||
       contact.scope===crm.scope) &&
+    !identitySuspended(contact,"email") &&
     normalizedEmail(contact.email)===email &&
     (
       crm.scope!=="rental-staging" ||

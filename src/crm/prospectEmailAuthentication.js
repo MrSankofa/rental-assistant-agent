@@ -1,5 +1,9 @@
 "use strict";
 
+const {
+  identitySuspended
+}=require("./contactIdentitySuspension");
+
 const crypto=require("crypto");
 
 const {
@@ -217,6 +221,7 @@ async function deliverVerifiedAuthentication(
   if(!contact ||
      !engagement ||
      contact.archivedAt ||
+     identitySuspended(contact,"email") ||
      engagement.archivedAt ||
      engagement.supersededBy ||
      (contact.scope && contact.scope!==crm.scope) ||
@@ -330,6 +335,7 @@ async function requestProspectAuthentication(
     if(!contact ||
        !engagement ||
        contact.archivedAt ||
+     identitySuspended(contact,"email") ||
        engagement.archivedAt ||
        engagement.supersededBy ||
        (contact.scope && contact.scope!==crm.scope) ||

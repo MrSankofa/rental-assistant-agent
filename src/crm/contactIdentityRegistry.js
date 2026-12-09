@@ -1,5 +1,9 @@
 "use strict";
 
+const {
+  identitySuspended
+}=require("./contactIdentitySuspension");
+
 const crypto = require("crypto");
 const {StoreConflict} = require("./storage");
 
@@ -118,6 +122,15 @@ async function resolveIdentity(crm, input) {
     }
 
     if(identity.type!=="external"){
+      if(identitySuspended(
+        contact.value,identity.type
+      )){
+        throw fail(
+          409,
+          "Identity requires reconciliation"
+        );
+      }
+
       const current=contact.value[identity.type];
 
       if(typeof current!=="string" || !current){
@@ -206,6 +219,15 @@ async function resolveIdentity(crm, input) {
     throw fail(409,"Legacy identity requires review");
   }
 
+  if(identitySuspended(
+    legacy.value,identity.type
+  )){
+    throw fail(
+      409,
+      "Identity requires reconciliation"
+    );
+  }
+
   const currentValue = legacy.value[identity.type];
 
   if (typeof currentValue !== "string" ||
@@ -260,6 +282,15 @@ async function claimIdentity(
   // A claim cannot add a new email or phone to a contact.
   // Contact editing must coordinate that change atomically.
   if (identity.type !== "external") {
+    if(identitySuspended(
+      contact.value,identity.type
+    )){
+      throw fail(
+        409,
+        "Identity requires reconciliation"
+      );
+    }
+
     const current = contact.value[identity.type];
 
     if (!current ||

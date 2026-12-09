@@ -1,4 +1,8 @@
 "use strict";
+
+const {
+  identitySuspended
+}=require("./contactIdentitySuspension");
 const crypto = require("crypto");
 const { StoreConflict } = require("./storage");
 
@@ -35,6 +39,7 @@ async function issueReturnLink(store, { contactId, engagementId, email }, {
   const engagement = await store.get("engagements", engagementId);
   if (!contact || !engagement ||
       contact.value.archivedAt ||
+      identitySuspended(contact.value,"email") ||
       engagement.value.archivedAt ||
       engagement.value.supersededBy ||
       contact.value.email?.toLowerCase() !== email.trim().toLowerCase() ||
@@ -98,6 +103,7 @@ async function exchangeReturnLink(store, raw, { clock = Date.now } = {}) {
   const engagement = await store.get("engagements", row.value.engagementId);
   if (!contact || !engagement ||
       contact.value.archivedAt ||
+      identitySuspended(contact.value,"email") ||
       engagement.value.archivedAt ||
       engagement.value.supersededBy ||
       (row.value.identityEpoch || null) !==
@@ -178,6 +184,7 @@ async function getProspectContext(store, rawSession, { clock = Date.now } = {}) 
   const engagement = await store.get("engagements", engagementId);
   if (!contact || !engagement ||
       contact.value.archivedAt ||
+      identitySuspended(contact.value,"email") ||
       engagement.value.archivedAt ||
       engagement.value.supersededBy ||
       (sessionRow.value.identityEpoch || null) !==
@@ -233,6 +240,7 @@ async function getProspectAuthorizationRows(
      engagementRow.value.targetId!==context.propertyId ||
      engagementRow.value.stage!==context.stage ||
      contactRow.value.archivedAt ||
+     identitySuspended(contactRow.value,"email") ||
      engagementRow.value.archivedAt ||
      engagementRow.value.supersededBy ||
      (sessionRow.value.identityEpoch || null)!==
