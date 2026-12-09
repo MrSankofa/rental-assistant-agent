@@ -391,3 +391,150 @@ test("dependency inspection never changes persisted records",async()=>{
   expect(await crm.store.list("audits"))
     .toHaveLength(0);
 });
+
+test("detects an outstanding prospect return link",async()=>{
+  const crm=await fixture();
+
+  await crm.store.create(
+    "returnlinks","fictional-return-link",{
+      id:"fictional-return-link",
+      contactId,
+      engagementId,
+      expiresAt:"2026-12-09T21:00:00Z",
+      consumedAt:null
+    }
+  );
+
+  const result=await inspect(crm);
+
+  expect(result.activeAuthentication).toBe(true);
+
+  expect(result.observations)
+    .toContainEqual(expect.objectContaining({
+      code:"ACTIVE_RETURN_LINK"
+    }));
+});
+
+test("expired return links do not count as active",async()=>{
+  const crm=await fixture();
+
+  await crm.store.create(
+    "returnlinks","fictional-expired-link",{
+      id:"fictional-expired-link",
+      contactId,
+      engagementId,
+      expiresAt:"2026-12-09T19:00:00Z",
+      consumedAt:null
+    }
+  );
+
+  expect((await inspect(crm))
+    .activeAuthentication).toBe(false);
+});
+
+test("consumed links do not count as active return links",async()=>{
+  const crm=await fixture();
+
+  await crm.store.create(
+    "returnlinks","fictional-consumed-link",{
+      id:"fictional-consumed-link",
+      contactId,
+      engagementId,
+      expiresAt:"2026-12-09T21:00:00Z",
+      consumedAt:"2026-12-09T20:00:00Z"
+    }
+  );
+
+  expect((await inspect(crm))
+    .activeAuthentication).toBe(false);
+});
+
+test("detects an active prospect session",async()=>{
+  const crm=await fixture();
+
+  await crm.store.create(
+    "prospectsessions","fictional-session",{
+      id:"fictional-session",
+      contactId,
+      engagementId,
+      expiresAt:"2026-12-09T21:00:00Z",
+      revokedAt:null
+    }
+  );
+
+  const result=await inspect(crm);
+
+  expect(result.activeAuthentication).toBe(true);
+
+  expect(result.observations)
+    .toContainEqual(expect.objectContaining({
+      code:"ACTIVE_PROSPECT_SESSION"
+    }));
+});
+
+test("revoked sessions do not count as active",async()=>{
+  const crm=await fixture();
+
+  await crm.store.create(
+    "prospectsessions","fictional-revoked-session",{
+      id:"fictional-revoked-session",
+      contactId,
+      engagementId,
+      expiresAt:"2026-12-09T21:00:00Z",
+      revokedAt:"2026-12-09T20:00:00Z"
+    }
+  );
+
+  expect((await inspect(crm))
+    .activeAuthentication).toBe(false);
+});
+
+test("expired sessions do not count as active",async()=>{
+  const crm=await fixture();
+
+  await crm.store.create(
+    "prospectsessions","fictional-expired-session",{
+      id:"fictional-expired-session",
+      contactId,
+      engagementId,
+      expiresAt:"2026-12-09T19:00:00Z",
+      revokedAt:null
+    }
+  );
+
+  expect((await inspect(crm))
+    .activeAuthentication).toBe(false);
+});
+
+test("missing authentication expiration fails closed",async()=>{
+  const crm=await fixture();
+
+  await crm.store.create(
+    "prospectsessions","fictional-unknown-session",{
+      id:"fictional-unknown-session",
+      contactId,
+      engagementId,
+      revokedAt:null
+    }
+  );
+
+  expect((await inspect(crm))
+    .activeAuthentication).toBe(true);
+});
+
+test("unrelated prospect sessions do not block inspection",async()=>{
+  const crm=await fixture();
+
+  await crm.store.create(
+    "prospectsessions","fictional-unrelated-session",{
+      id:"fictional-unrelated-session",
+      contactId:"c_"+"d".repeat(40),
+      engagementId:"e_"+"e".repeat(40),
+      expiresAt:"2026-12-09T21:00:00Z",
+      revokedAt:null
+    }
+  );
+
+  expect((await inspect(crm))
+    .activeAuthentication).toBe(false);
+});

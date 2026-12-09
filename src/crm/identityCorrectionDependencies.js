@@ -21,6 +21,8 @@ const COLLECTIONS=[
   "bookings",
   "tasks",
   "prospect-auth-requests",
+  "returnlinks",
+  "prospectsessions",
   "appointment-association-commands"
 ];
 
@@ -358,6 +360,44 @@ async function inspectIdentityDependencyRecords(
         "UNATTRIBUTED_AUTH_PROCESSING",
         "prospect-auth-requests",
         request,
+        "review-authentication"
+      );
+    }
+  }
+
+  function potentiallyActive(record){
+    const expires=Date.parse(record.expiresAt);
+
+    return !Number.isFinite(expires) ||
+      expires>now.getTime();
+  }
+
+  for(const link of data.returnlinks){
+    if(!related(link)) continue;
+
+    if(!link.consumedAt &&
+       !link.revokedAt &&
+       potentiallyActive(link)){
+      result.activeAuthentication=true;
+
+      observe(
+        "ACTIVE_RETURN_LINK",
+        "returnlinks",link,
+        "review-authentication"
+      );
+    }
+  }
+
+  for(const session of data.prospectsessions){
+    if(!related(session)) continue;
+
+    if(!session.revokedAt &&
+       potentiallyActive(session)){
+      result.activeAuthentication=true;
+
+      observe(
+        "ACTIVE_PROSPECT_SESSION",
+        "prospectsessions",session,
         "review-authentication"
       );
     }
