@@ -1,6 +1,10 @@
 "use strict";
 
 const crypto = require("crypto");
+
+const {
+  identitySuspended
+}=require("./contactIdentitySuspension");
 const { StoreConflict, MemoryStore } = require("./storage");
 const { isApprovedProperty } =
   require("./calendlyEventRegistry");
@@ -52,6 +56,7 @@ async function matchedEngagement(crm, event) {
   const contactRow = await crm.store.get("contacts", engagement.contactId);
   if (!contactRow ||
       contactRow.value.archivedAt ||
+      identitySuspended(contactRow.value,"email") ||
       (contactRow.value.scope &&
        contactRow.value.scope !== crm.scope) ||
       contactRow.value.email?.trim().toLowerCase() !==
