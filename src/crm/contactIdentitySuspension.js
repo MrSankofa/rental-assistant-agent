@@ -190,6 +190,7 @@ async function changeSuspension(
     identityEpoch:crypto
       .randomBytes(20)
       .toString("hex"),
+    authenticationNotBefore:timestamp,
     updatedAt:timestamp,
     updatedBy:actor
   };

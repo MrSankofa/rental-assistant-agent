@@ -482,3 +482,66 @@ test("legacy contacts without suspension remain compatible",()=>{
     email:"fictional@example.test"
   },"email")).toBe(false);
 });
+
+test("suspension establishes an authentication eligibility boundary",async()=>{
+
+  const f=await fixture();
+
+  await f.suspend();
+
+  expect((await f.contact())
+    .authenticationNotBefore)
+    .toBe(now.toISOString());
+});
+
+test("restoration rejects authentication queued before restoration",async()=>{
+
+  const f=await fixture();
+
+  await f.suspend();
+
+  const row=await f.crm.store.get(
+    "contacts",f.contactId
+  );
+
+  const restoredAt=new Date(
+    now.getTime()+5000
+  );
+
+  await restorePrimaryIdentity(
+    f.crm,f.contactId,{
+      type:"email",
+      expectedVersion:row.version,
+      reason:"Fictional restored identity",
+      confirmed:true
+    },{actor,now:restoredAt}
+  );
+
+  expect((await f.contact())
+    .authenticationNotBefore)
+    .toBe(restoredAt.toISOString());
+
+  await expect(issueReturnLink(
+    f.crm.store,{
+      contactId:f.contactId,
+      engagementId:f.engagementId,
+      email:f.email
+    },{
+      clock:()=>now.getTime()+10000,
+      requestCreatedAt:now.getTime()+2000
+    }
+  )).rejects.toHaveProperty("status",409);
+
+  const fresh=await issueReturnLink(
+    f.crm.store,{
+      contactId:f.contactId,
+      engagementId:f.engagementId,
+      email:f.email
+    },{
+      clock:()=>now.getTime()+10000,
+      requestCreatedAt:now.getTime()+6000
+    }
+  );
+
+  expect(fresh.token).toBeDefined();
+});

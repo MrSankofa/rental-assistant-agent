@@ -289,6 +289,7 @@ async function editContact(
      changedFields.includes("phone")){
     next.identityEpoch=crypto.randomBytes(20)
       .toString("hex");
+    next.authenticationNotBefore=now;
   }
 
   const writes = [];

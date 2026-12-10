@@ -344,6 +344,7 @@ async function correctPrimaryIdentity(
       row.value.preferredChannel===channel
         ?"none"
         :row.value.preferredChannel,
+    authenticationNotBefore:timestamp,
     updatedAt:timestamp,
     updatedBy:actor
   };

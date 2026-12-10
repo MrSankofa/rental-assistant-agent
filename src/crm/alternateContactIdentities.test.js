@@ -508,3 +508,46 @@ test("legacy name correction remains available",async()=>{
   expect(after.value.alternateIdentities)
     .toEqual(row.value.alternateIdentities);
 });
+
+test("adding alternate email preserves authentication eligibility boundary",async()=>{
+
+  const f=await fixture();
+
+  const row=await f.contact();
+
+  const originalBoundary=
+    "2026-12-08T12:00:00.000Z";
+
+  await f.crm.store.replace(
+    "contacts",f.contactId,{
+      ...row.value,
+      authenticationNotBefore:originalBoundary
+    },row.version
+  );
+
+  await f.add();
+
+  expect((await f.contact()).value
+    .authenticationNotBefore)
+    .toBe(originalBoundary);
+});
+
+test("primary identity promotion advances authentication boundary",async()=>{
+
+  const f=await fixture();
+
+  const result=await f.add();
+
+  await f.change({
+    action:"make-primary",
+    identityId:result.identityId
+  });
+
+  const row=await f.contact();
+
+  expect(row.value.authenticationNotBefore)
+    .toBe(now.toISOString());
+
+  expect(row.value.email)
+    .toBe("personal@example.test");
+});

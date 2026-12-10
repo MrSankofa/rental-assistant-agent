@@ -287,6 +287,7 @@ async function prepareIntake(crm, prospect, actor) {
       source: prospect.source
     },
 
+    authenticationNotBefore: now,
     createdAt: now,
     updatedAt: now
   };

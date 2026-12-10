@@ -520,6 +520,7 @@ async function manageContactIdentity(
 
       next.identityEpoch=crypto
         .randomBytes(20).toString("hex");
+      next.authenticationNotBefore=timestamp;
 
       const channel=affected.type==="phone"
         ?"sms":"email";

@@ -75,6 +75,7 @@ async function prepare(crm, data, actor) {
       at: now,
       source
     },
+    authenticationNotBefore: now,
     createdAt: now,
     updatedAt: now
   };

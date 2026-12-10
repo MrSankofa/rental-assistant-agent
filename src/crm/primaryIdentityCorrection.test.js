@@ -929,3 +929,107 @@ test("suspension-invalidated session no longer blocks correction",async()=>{
     "contacts",f.contactId
   )).value.email).toBe(corrected);
 });
+
+test("primary correction rejects authentication requested before correction",async()=>{
+
+  const f=await fixture();
+
+  await f.change();
+
+  const contact=(await f.crm.store.get(
+    "contacts",f.contactId
+  )).value;
+
+  expect(contact.authenticationNotBefore)
+    .toBe(now.toISOString());
+
+  await expect(issueReturnLink(
+    f.crm.store,{
+      contactId:f.contactId,
+      engagementId:f.engagementId,
+      email:corrected
+    },{
+      clock:()=>now.getTime()+10000,
+      requestCreatedAt:now.getTime()-1000
+    }
+  )).rejects.toHaveProperty("status",409);
+});
+
+test("primary correction permits a fresh authentication request",async()=>{
+
+  const f=await fixture();
+
+  await f.change();
+
+  const link=await issueReturnLink(
+    f.crm.store,{
+      contactId:f.contactId,
+      engagementId:f.engagementId,
+      email:corrected
+    },{
+      clock:()=>now.getTime()+10000,
+      requestCreatedAt:now.getTime()+1000
+    }
+  );
+
+  expect(link.token).toBeDefined();
+});
+
+test("reassigned email rejects requests from before new ownership",async()=>{
+
+  const f=await fixture();
+
+  await f.change();
+
+  const result=await createManualProspect(
+    f.crm,{
+      name:"Fictional Reassigned Owner",
+      email:original,
+      phone:"",
+      source:"Zillow",
+      externalReference:"",
+      targetId:"virginia",
+      interest:"Tour inquiry",
+      notes:"",
+      recordingConfirmed:true
+    },{actor}
+  );
+
+  expect(result.contactId)
+    .not.toBe(f.contactId);
+
+  const row=await f.crm.store.get(
+    "contacts",result.contactId
+  );
+
+  const boundary=Date.parse(
+    row.value.authenticationNotBefore
+  );
+
+  expect(Number.isFinite(boundary))
+    .toBe(true);
+
+  await expect(issueReturnLink(
+    f.crm.store,{
+      contactId:result.contactId,
+      engagementId:result.engagementId,
+      email:original
+    },{
+      clock:()=>boundary+10000,
+      requestCreatedAt:boundary-1000
+    }
+  )).rejects.toHaveProperty("status",409);
+
+  const link=await issueReturnLink(
+    f.crm.store,{
+      contactId:result.contactId,
+      engagementId:result.engagementId,
+      email:original
+    },{
+      clock:()=>boundary+10000,
+      requestCreatedAt:boundary+1000
+    }
+  );
+
+  expect(link.token).toBeDefined();
+});
