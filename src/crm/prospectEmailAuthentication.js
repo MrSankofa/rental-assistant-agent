@@ -182,6 +182,7 @@ async function deliverVerifiedAuthentication(
   crm,input,{
     env={},
     now=Date.now(),
+    requestCreatedAt,
     loadCandidates,
     issue=issueReturnLink,
     deliver=sendResendEmail
@@ -248,7 +249,10 @@ async function deliverVerifiedAuthentication(
     email:request.email
   },{
     clock:()=>now,
-    ttlMs:AUTH_LINK_TTL_MS
+    ttlMs:AUTH_LINK_TTL_MS,
+    ...(requestCreatedAt===undefined
+      ?{}
+      :{requestCreatedAt})
   });
 
   const message=makeAuthenticationEmail({

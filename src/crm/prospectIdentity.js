@@ -25,7 +25,8 @@ const isToken = value => typeof value === "string" && /^[A-Za-z0-9_-]{40,100}$/.
 // They must never be placed in CRM records, logs, or public responses.
 async function issueReturnLink(store, { contactId, engagementId, email }, {
   clock = Date.now,
-  ttlMs = LINK_TTL_MS
+  ttlMs = LINK_TTL_MS,
+  requestCreatedAt
 } = {}) {
   if (!Number.isInteger(ttlMs) ||
       ttlMs < 60000 ||
@@ -45,8 +46,37 @@ async function issueReturnLink(store, { contactId, engagementId, email }, {
       contact.value.email?.toLowerCase() !== email.trim().toLowerCase() ||
       engagement.value.contactId !== contactId ||
       engagement.value.domain !== "rental") throw fail(404, "Identity not available");
-  const raw = token();
   const issuedAt = nowMs(clock);
+
+  // Queued authentication must not cross a later
+  // administrative identity eligibility boundary.
+  if(requestCreatedAt!==undefined){
+    if(!Number.isSafeInteger(requestCreatedAt) ||
+       requestCreatedAt<0 ||
+       requestCreatedAt>issuedAt){
+      throw fail(
+        400,"Invalid authentication request time"
+      );
+    }
+
+    if(Object.hasOwn(
+      contact.value,"authenticationNotBefore"
+    )){
+      const boundary=
+        contact.value.authenticationNotBefore;
+
+      if(typeof boundary!=="string" ||
+         !Number.isFinite(Date.parse(boundary)) ||
+         requestCreatedAt<=Date.parse(boundary)){
+        throw fail(
+          409,
+          "Authentication request no longer current"
+        );
+      }
+    }
+  }
+
+  const raw = token();
   const id = "rl_" + digest(raw);
   const record = { id, contactId, engagementId,
     identityEpoch: contact.value.identityEpoch || null,

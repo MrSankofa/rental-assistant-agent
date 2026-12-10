@@ -312,3 +312,45 @@ test("invalid request reference is rejected",async()=>{
     status:400
   });
 });
+
+test("claimed request preserves original creation timestamp",async()=>{
+
+  const f=await fixture();
+
+  const id=await f.create();
+
+  const claim=await claimAuthRequest(
+    f.crm,id,{
+      now:now+2000
+    }
+  );
+
+  expect(claim.requestCreatedAt)
+    .toBe(now);
+});
+
+test("worker forwards original request time rather than processing time",async()=>{
+
+  const f=await fixture();
+
+  const id=await f.create();
+
+  const authenticate=jest.fn(
+    async()=>{}
+  );
+
+  await processAuthRequest(
+    f.crm,id,{
+      clock:()=>now+5000,
+      authenticate
+    }
+  );
+
+  expect(authenticate)
+    .toHaveBeenCalledWith(
+      request,{
+        now:now+5000,
+        requestCreatedAt:now
+      }
+    );
+});

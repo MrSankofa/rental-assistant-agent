@@ -258,6 +258,7 @@ async function claimAuthRequest(
     requestId:id,
     claimId,
     request,
+    requestCreatedAt:Date.parse(value.createdAt),
     expiresAt:value.expiresAt
   };
 }
@@ -351,7 +352,8 @@ async function processAuthRequest(
     }else{
       await authenticate(
         claim.request,{
-          now:current
+          now:current,
+          requestCreatedAt:claim.requestCreatedAt
         }
       );
     }
