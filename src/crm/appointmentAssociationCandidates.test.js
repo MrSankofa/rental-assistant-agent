@@ -826,3 +826,251 @@ test("association preserves canonical lifecycle history",async()=>{
     .not.toBe(before.dependencyRevision);
 
 });
+
+test.each([
+  ["contacts","contactId"],
+  ["engagements","engagementId"]
+])(
+  "concurrent %s change prevents association request acceptance",
+  async(collection,field)=>{
+
+    const f=await commandFixture();
+
+    const original=f.store.commit.bind(
+      f.store
+    );
+
+    let injected=false;
+
+    f.store.commit=async writes=>{
+
+      if(!injected && writes.some(write=>
+        write.collection===COMMAND_COLLECTION &&
+        write.operation==="create"
+      )){
+        injected=true;
+
+        const recordId=f.lead[field];
+
+        const row=await f.store.get(
+          collection,recordId
+        );
+
+        await f.store.replace(
+          collection,recordId,{
+            ...row.value,
+            dependencyRevision:
+              "fictional-concurrent-change"
+          },row.version
+        );
+      }
+
+      return original(writes);
+    };
+
+    await expect(f.request())
+      .rejects.toMatchObject({
+        status:409
+      });
+
+    expect(injected).toBe(true);
+
+    expect(await f.store.list(
+      COMMAND_COLLECTION
+    )).toHaveLength(0);
+
+    expect(await f.store.list("bookings"))
+      .toHaveLength(0);
+
+    expect((await f.crm.history(
+      f.lead.engagementId
+    )).stage).toBe("TOUR_OFFERED");
+  }
+);
+
+test("association request advances both protected document versions",async()=>{
+
+  const f=await commandFixture();
+
+  const beforeContact=await f.store.get(
+    "contacts",f.lead.contactId
+  );
+
+  const beforeEngagement=await f.store.get(
+    "engagements",f.lead.engagementId
+  );
+
+  await f.request();
+
+  const contact=await f.store.get(
+    "contacts",f.lead.contactId
+  );
+
+  const engagement=await f.store.get(
+    "engagements",f.lead.engagementId
+  );
+
+  expect(contact.version)
+    .not.toBe(beforeContact.version);
+
+  expect(engagement.version)
+    .not.toBe(beforeEngagement.version);
+
+  expect(contact.value.email)
+    .toBe(beforeContact.value.email);
+
+  expect(engagement.value.history)
+    .toEqual(beforeEngagement.value.history);
+
+  expect(engagement.value.stage)
+    .toBe("TOUR_OFFERED");
+
+  expect((await f.execute()).status)
+    .toBe("associated");
+});
+
+test("coordinated command contains no raw contact snapshot",async()=>{
+
+  const f=await commandFixture();
+
+  await f.request();
+
+  const command=await f.store.get(
+    COMMAND_COLLECTION,
+    commandId(f.crm.scope,id)
+  );
+
+  expect(command.value.dependencyProof)
+    .toMatchObject({
+      schemaVersion:1,
+      revision:expect.stringMatching(
+        /^[a-f0-9]{32}$/
+      ),
+      contactFingerprint:expect.stringMatching(
+        /^[a-f0-9]{64}$/
+      ),
+      engagementFingerprint:expect.stringMatching(
+        /^[a-f0-9]{64}$/
+      )
+    });
+
+  expect(JSON.stringify(command.value))
+    .not.toMatch(
+      /fictional@example.test|Fictional Prospect/
+    );
+});
+
+test("post-approval engagement changes prevent execution",async()=>{
+
+  const f=await commandFixture();
+
+  await f.request();
+
+  const row=await f.store.get(
+    "engagements",f.lead.engagementId
+  );
+
+  await f.store.replace(
+    "engagements",f.lead.engagementId,{
+      ...row.value,
+      nextAction:"Fictional administrative update"
+    },row.version
+  );
+
+  expect((await f.execute()).status)
+    .toBe("requires-review");
+
+  expect(await f.store.list("bookings"))
+    .toHaveLength(0);
+});
+
+test("malformed coordinated dependency proof fails closed",async()=>{
+
+  const f=await commandFixture();
+
+  await f.request();
+
+  const key=commandId(f.crm.scope,id);
+
+  const row=await f.store.get(
+    COMMAND_COLLECTION,key
+  );
+
+  await f.store.replace(
+    COMMAND_COLLECTION,key,{
+      ...row.value,
+      dependencyProof:null
+    },row.version
+  );
+
+  expect((await f.execute()).status)
+    .toBe("requires-review");
+
+  expect(await f.store.list("bookings"))
+    .toHaveLength(0);
+});
+
+test("previously created command retains version-based validation",async()=>{
+
+  const f=await commandFixture();
+
+  await f.request();
+
+  const key=commandId(f.crm.scope,id);
+
+  const row=await f.store.get(
+    COMMAND_COLLECTION,key
+  );
+
+  const contact=await f.store.get(
+    "contacts",f.lead.contactId
+  );
+
+  const engagement=await f.store.get(
+    "engagements",f.lead.engagementId
+  );
+
+  const legacy={
+    ...row.value,
+    candidate:{
+      ...row.value.candidate,
+      contactVersion:contact.version,
+      engagementVersion:engagement.version
+    }
+  };
+
+  delete legacy.dependencyProof;
+
+  await f.store.replace(
+    COMMAND_COLLECTION,key,
+    legacy,row.version
+  );
+
+  expect((await f.execute()).status)
+    .toBe("associated");
+});
+
+test("coordinated command rejects changed contact dependency revision",async()=>{
+
+  const f=await commandFixture();
+
+  await f.request();
+
+  const row=await f.store.get(
+    "contacts",f.lead.contactId
+  );
+
+  await f.store.replace(
+    "contacts",f.lead.contactId,{
+      ...row.value,
+      dependencyRevision:
+        "fictional-new-dependency"
+    },row.version
+  );
+
+  expect((await f.execute()).status)
+    .toBe("requires-review");
+
+  expect(await f.store.list("bookings"))
+    .toHaveLength(0);
+});

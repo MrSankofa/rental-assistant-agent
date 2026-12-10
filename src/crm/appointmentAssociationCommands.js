@@ -117,6 +117,81 @@ function guard(collection,id,row){
   };
 }
 
+// Canonicalize object keys before hashing protected records.
+// Array order remains significant for lifecycle history.
+function canonicalRecord(value){
+  if(Array.isArray(value)){
+    return value.map(canonicalRecord);
+  }
+
+  if(value && typeof value==="object"){
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map(key=>[
+          key,
+          canonicalRecord(value[key])
+        ])
+    );
+  }
+
+  return value;
+}
+
+function dependencyFingerprint(value){
+  return crypto.createHash("sha256")
+    .update(
+      JSON.stringify(canonicalRecord(value))
+    )
+    .digest("hex");
+}
+
+function commandDependenciesCurrent(
+  command,contact,engagement
+){
+  if(!contact || !engagement){
+    return false;
+  }
+
+  const c=command.candidate;
+
+  // Preserve compatibility with commands created
+  // before coordinated request writes were introduced.
+  if(command.dependencyProof===undefined){
+    return (
+      contact.version===c.contactVersion &&
+      engagement.version===c.engagementVersion
+    );
+  }
+
+  const proof=command.dependencyProof;
+
+  if(!proof ||
+     proof.schemaVersion!==1 ||
+     !/^[a-f0-9]{32}$/.test(
+       proof.revision || ""
+     ) ||
+     !/^[a-f0-9]{64}$/.test(
+       proof.contactFingerprint || ""
+     ) ||
+     !/^[a-f0-9]{64}$/.test(
+       proof.engagementFingerprint || ""
+     )){
+    return false;
+  }
+
+  return (
+    contact.value.dependencyRevision===
+      proof.revision &&
+    engagement.value.dependencyRevision===
+      proof.revision &&
+    dependencyFingerprint(contact.value)===
+      proof.contactFingerprint &&
+    dependencyFingerprint(engagement.value)===
+      proof.engagementFingerprint
+  );
+}
+
 async function loadContext(
   crm,id,now
 ){
@@ -340,12 +415,33 @@ async function requestAssociation(
 
   const at=now.toISOString();
 
+  const dependencyRevision=crypto
+    .randomBytes(16).toString("hex");
+
+  const protectedContact={
+    ...ctx.contact.value,
+    dependencyRevision
+  };
+
+  const protectedEngagement={
+    ...ctx.engagement.value,
+    dependencyRevision
+  };
+
   const command={
     id:key,
     scope:crm.scope,
     bookingId:id,
     engagementId:ctx.candidate.engagementId,
     candidate:ctx.candidate,
+    dependencyProof:{
+      schemaVersion:1,
+      revision:dependencyRevision,
+      contactFingerprint:
+        dependencyFingerprint(protectedContact),
+      engagementFingerprint:
+        dependencyFingerprint(protectedEngagement)
+    },
     reviewFingerprint:fingerprint(ctx.appointment),
     reviewVersion:ctx.review.version,
     requestedAt:at,
@@ -371,6 +467,20 @@ async function requestAssociation(
         REVIEW_COLLECTION,
         ctx.review.value.id,ctx.review
       ),
+      {
+        operation:"replace",
+        collection:"contacts",
+        id:ctx.candidate.contactId,
+        expectedVersion:ctx.contact.version,
+        value:protectedContact
+      },
+      {
+        operation:"replace",
+        collection:"engagements",
+        id:ctx.candidate.engagementId,
+        expectedVersion:ctx.engagement.version,
+        value:protectedEngagement
+      },
       ...(!ctx.booking?[{
         operation:"assertAbsent",
         collection:"bookings",
@@ -611,8 +721,9 @@ async function executeAssociation(
 
   if(!contact ||
      !engagement ||
-     contact.version!==c.contactVersion ||
-     engagement.version!==c.engagementVersion ||
+     !commandDependenciesCurrent(
+       command,contact,engagement
+     ) ||
      (booking?.version || null)!==c.bookingVersion ||
      contact.value.id!==c.contactId ||
      engagement.value.id!==c.engagementId ||
