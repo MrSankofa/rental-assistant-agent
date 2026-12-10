@@ -17,6 +17,196 @@ function identityActionsEnabled(env){
     env.PHASE26_ANGULAR_STAFF_ENABLED==="true";
 }
 
+function correctionActionsEnabled(env){
+  return identityActionsEnabled(env) &&
+    env.PHASE29_IDENTITY_CORRECTION_ENABLED==="true";
+}
+
+const CORRECTION_ACTIONS=new Set([
+  "inspect-correction",
+  "correct",
+  "delete-incorrect",
+  "suspend",
+  "restore"
+]);
+
+async function executeCorrectionAction({
+  crm,env,contactId,actor,body
+}){
+  if(!correctionActionsEnabled(env)){
+    throw fail(404,"Not found");
+  }
+
+  const {
+    inspectIdentityCorrection,
+    executeIdentityCorrection,
+    isolatedExecutionAvailable
+  }=require("../crm/identityCorrectionService");
+
+  if(body.action==="inspect-correction"){
+    const fields=new Set([
+      "action",
+      "identityId",
+      "correctionAction"
+    ]);
+
+    if(Object.keys(body).some(
+      key=>!fields.has(key)
+    )){
+      throw fail(
+        400,
+        "Invalid correction inspection fields"
+      );
+    }
+
+    return inspectIdentityCorrection(
+      crm,contactId,{
+        action:body.correctionAction,
+        identityId:body.identityId
+      },{actor}
+    );
+  }
+
+  // Persistent database operations remain disabled
+  // until coordinated execution is released.
+
+  if(!isolatedExecutionAvailable(crm)){
+    throw fail(
+      409,
+      "Coordinated identity correction is not released for this database"
+    );
+  }
+
+  const {
+    validateCorrectionOperation
+  }=require("../crm/identityCorrectionPolicy");
+
+  const {
+    normalizeAlternateIdentity
+  }=require("../crm/alternateIdentityPolicy");
+
+  if(body.action==="correct" ||
+     body.action==="delete-incorrect"){
+    validateCorrectionOperation(body);
+
+    const inspection=await inspectContactIdentities(
+      crm,contactId,{actor}
+    );
+
+    if(inspection.version!==body.expectedVersion){
+      throw fail(
+        409,
+        "Contact changed; refresh identity inspection"
+      );
+    }
+
+    const selected=inspection.identities.find(
+      identity=>identity.id===body.identityId
+    );
+
+    if(!selected){
+      throw fail(404,"Contact identity unavailable");
+    }
+
+    if(selected.type!=="email" ||
+       !/@example\.test$/i.test(selected.value)){
+      throw fail(
+        400,
+        "Select a fictional staging email"
+      );
+    }
+
+    if(body.action==="correct"){
+      const replacement=normalizeAlternateIdentity({
+        type:selected.type,
+        value:body.value
+      });
+
+      if(!/@example\.test$/i.test(replacement.value)){
+        throw fail(
+          400,
+          "Use a fictional example.test email"
+        );
+      }
+    }
+
+    return executeIdentityCorrection(
+      crm,contactId,body,{actor}
+    );
+  }
+
+  const fields=new Set([
+    "action",
+    "identityId",
+    "expectedVersion",
+    "reason",
+    "confirmed"
+  ]);
+
+  if(Object.keys(body).some(
+       key=>!fields.has(key)
+     ) ||
+     body.confirmed!==true ||
+     typeof body.reason!=="string" ||
+     body.reason.trim().length<3 ||
+     body.reason.length>300 ||
+     typeof body.expectedVersion!=="string" ||
+     !body.expectedVersion ||
+     !/^ci_[a-f0-9]{40}$/.test(
+       body.identityId || ""
+     )){
+    throw fail(
+      400,
+      "Confirmed versioned identity operation required"
+    );
+  }
+
+  const inspection=await inspectContactIdentities(
+    crm,contactId,{actor}
+  );
+
+  if(inspection.version!==body.expectedVersion){
+    throw fail(
+      409,
+      "Contact changed; refresh identity inspection"
+    );
+  }
+
+  const selected=inspection.identities.find(
+    identity=>identity.id===body.identityId
+  );
+
+  if(!selected ||
+     !selected.primary ||
+     selected.type!=="email" ||
+     !/@example\.test$/i.test(selected.value)){
+    throw fail(
+      409,
+      "Select a fictional primary staging email"
+    );
+  }
+
+  const {
+    suspendPrimaryIdentity,
+    restorePrimaryIdentity
+  }=require("../crm/contactIdentitySuspension");
+
+  const operation={
+    type:selected.type,
+    expectedVersion:body.expectedVersion,
+    reason:body.reason,
+    confirmed:body.confirmed
+  };
+
+  const execute=body.action==="suspend"
+    ?suspendPrimaryIdentity
+    :restorePrimaryIdentity;
+
+  return execute(
+    crm,contactId,operation,{actor}
+  );
+}
+
 function matchIdentityPath(pathname){
   const match=pathname.match(
     /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/identities$/
@@ -56,9 +246,27 @@ async function executeIdentityAction({
   }
 
   if(method==="GET"){
-    return inspectContactIdentities(
+    const result=await inspectContactIdentities(
       crm,contactId,{actor}
     );
+
+    if(!correctionActionsEnabled(env)){
+      return result;
+    }
+
+    const {
+      isolatedExecutionAvailable
+    }=require("../crm/identityCorrectionService");
+
+    return {
+      ...result,
+      correctionControls:{
+        inspectionEnabled:true,
+        isolatedExecutionEnabled:
+          isolatedExecutionAvailable(crm),
+        firestoreExecutionEnabled:false
+      }
+    };
   }
 
   if(method!=="POST"){
@@ -66,6 +274,15 @@ async function executeIdentityAction({
   }
 
   const body=await readBody();
+
+  if(body &&
+     typeof body==="object" &&
+     !Array.isArray(body) &&
+     CORRECTION_ACTIONS.has(body.action)){
+    return executeCorrectionAction({
+      crm,env,contactId,actor,body
+    });
+  }
 
   const operation=validateIdentityOperation(body);
 
