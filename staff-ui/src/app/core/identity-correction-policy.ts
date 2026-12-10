@@ -19,6 +19,7 @@ export interface CorrectionControls {
   inspectionEnabled: boolean;
   isolatedExecutionEnabled: boolean;
   firestoreExecutionEnabled: boolean;
+  suspensionExecutionEnabled?: boolean;
 }
 
 export interface CorrectionBlocker {
@@ -151,13 +152,22 @@ export function canExecuteCorrection(
   );
 }
 
+export function persistentSuspensionExecutionAvailable(
+  inventory: ContactIdentityInspection | null
+): boolean {
+  return inventory?.correctionControls
+    ?.suspensionExecutionEnabled === true;
+}
+
 export function canExecuteSuspension(
   inventory: ContactIdentityInspection | null,
   selected: ContactIdentity | null,
   action: string
 ): boolean {
   return (
-    persistentIdentityExecutionAvailable(inventory) &&
+    persistentSuspensionExecutionAvailable(inventory) &&
+    selected?.type === 'email' &&
+    /@example\.test$/i.test(selected.value) &&
     selected?.primary === true &&
     !selected.retiredAt &&
     (

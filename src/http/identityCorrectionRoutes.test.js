@@ -390,3 +390,242 @@ test("identity inventory projects restored state",async()=>{
     })
   );
 });
+
+const {
+  FirestoreStore
+}=require("../crm/storage");
+
+const suspensionEnv={
+  ...env,
+  K_SERVICE:"rental-assistant-staff-staging",
+  GOOGLE_CLOUD_PROJECT:"altruistic-platform",
+  CRM_SCOPE:"rental-staging",
+  CRM_DATABASE:"rental-email-staging",
+  CRM_BACKEND:"firestore",
+  CRM_DELIVERY_MODE:"disabled",
+  CRM_PRODUCTION_EMAIL_ENABLED:"false",
+  PHASE29_IDENTITY_SUSPENSION_ENABLED:"true"
+};
+
+async function persistentFixture(){
+
+  const f=await fixture();
+
+  const underlying=f.crm.store;
+
+  // Verify the API authorization contract without
+  // contacting any external database. Actual Firestore
+  // service behavior was verified separately.
+
+  const store=new FirestoreStore({
+    projectId:"altruistic-platform",
+    databaseId:"rental-email-staging",
+    scope:"rental-staging",
+    fetchFn:async()=>{
+      throw Error("External access prohibited in unit tests");
+    }
+  });
+
+  store.get=underlying.get.bind(underlying);
+  store.list=underlying.list.bind(underlying);
+  store.commit=jest.fn(
+    underlying.commit.bind(underlying)
+  );
+
+  f.crm.store=store;
+
+  async function request(
+    body={},
+    overrides={}
+  ){
+
+    return f.request(body,{
+      env:suspensionEnv,
+      ...overrides
+    });
+  }
+
+  async function operation(
+    action,
+    overrides={},
+    requestOverrides={}
+  ){
+
+    const row=await store.get(
+      "contacts",f.contactId
+    );
+
+    return request({
+      action,
+      identityId:f.identityId,
+      expectedVersion:row.version,
+      confirmed:true,
+      reason:"Fictional persistent suspension review",
+      ...overrides
+    },requestOverrides);
+  }
+
+  return {
+    ...f,store,request,operation
+  };
+}
+
+test("persistent suspension capability is independent of destructive execution",async()=>{
+
+  const f=await persistentFixture();
+
+  const result=await f.request({},{
+    method:"GET"
+  });
+
+  expect(result.correctionControls)
+    .toMatchObject({
+      suspensionExecutionEnabled:true,
+      firestoreExecutionEnabled:false,
+      isolatedExecutionEnabled:false
+    });
+});
+
+test("authorized staging Firestore supports suspension and restoration",async()=>{
+
+  const f=await persistentFixture();
+
+  await f.operation("suspend");
+
+  let row=await f.store.get(
+    "contacts",f.contactId
+  );
+
+  expect(identitySuspended(
+    row.value,"email"
+  )).toBe(true);
+
+  expect(row.value.email)
+    .toBe(f.email);
+
+  expect(row.value.consent.email)
+    .toBe(true);
+
+  await f.operation("restore");
+
+  row=await f.store.get(
+    "contacts",f.contactId
+  );
+
+  expect(identitySuspended(
+    row.value,"email"
+  )).toBe(false);
+
+  expect(f.store.commit)
+    .toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  ["PHASE29_IDENTITY_SUSPENSION_ENABLED","false"],
+  ["K_SERVICE","rental-assistant-staff-live"],
+  ["GOOGLE_CLOUD_PROJECT","another-project"],
+  ["CRM_SCOPE","rental-live"],
+  ["CRM_DATABASE","rental-leads-prod"],
+  ["CRM_BACKEND","memory"],
+  ["CRM_PRODUCTION_EMAIL_ENABLED","true"],
+  ["CRM_DELIVERY_MODE","enabled"],
+  ["FIRESTORE_EMULATOR_HOST","127.0.0.1:8789"]
+])("persistent suspension rejects invalid configuration %s",async(key,value)=>{
+
+  const f=await persistentFixture();
+
+  const invalid={
+    ...suspensionEnv,
+    [key]:value
+  };
+
+  await expect(f.operation(
+    "suspend",{},{
+      env:invalid
+    }
+  )).rejects.toHaveProperty("status",409);
+
+  expect(f.store.commit)
+    .not.toHaveBeenCalled();
+});
+
+test("suspension release cannot authorize destructive correction",async()=>{
+
+  const f=await persistentFixture();
+
+  await expect(f.operation(
+    "correct",{
+      value:"replacement@example.test"
+    }
+  )).rejects.toHaveProperty("status",409);
+
+  await expect(f.operation(
+    "delete-incorrect"
+  )).rejects.toHaveProperty("status",409);
+
+  expect(f.store.commit)
+    .not.toHaveBeenCalled();
+});
+
+test("persistent suspension rejects real staging recipient",async()=>{
+
+  const f=await persistentFixture();
+
+  const row=await f.store.get(
+    "contacts",f.contactId
+  );
+
+  await f.store.commit([{
+    operation:"replace",
+    collection:"contacts",
+    id:f.contactId,
+    expectedVersion:row.version,
+    value:{
+      ...row.value,
+      email:"person@example.com"
+    }
+  }]);
+
+  f.store.commit.mockClear();
+
+  const inventory=await inspectContactIdentities(
+    f.crm,f.contactId,{actor}
+  );
+
+  await expect(f.operation(
+    "suspend",{
+      identityId:inventory.identities[0].id
+    }
+  )).rejects.toHaveProperty("status",409);
+
+  expect(f.store.commit)
+    .not.toHaveBeenCalled();
+});
+
+test("persistent suspension rejects a non-staging database",async()=>{
+
+  const f=await persistentFixture();
+
+  f.store.databaseId="rental-leads-prod";
+
+  await expect(f.operation(
+    "suspend"
+  )).rejects.toHaveProperty("status",409);
+
+  expect(f.store.commit)
+    .not.toHaveBeenCalled();
+});
+
+test("persistent suspension rejects a non-staging CRM scope",async()=>{
+
+  const f=await persistentFixture();
+
+  f.crm.scope="rental-live";
+
+  await expect(f.operation(
+    "suspend"
+  )).rejects.toHaveProperty("status",409);
+
+  expect(f.store.commit)
+    .not.toHaveBeenCalled();
+});

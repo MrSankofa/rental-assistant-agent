@@ -38,6 +38,7 @@ export interface ContactIdentityInspection {
     inspectionEnabled: boolean;
     isolatedExecutionEnabled: boolean;
     firestoreExecutionEnabled: boolean;
+    suspensionExecutionEnabled?: boolean;
   };
 }
 

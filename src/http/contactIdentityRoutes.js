@@ -22,6 +22,29 @@ function correctionActionsEnabled(env){
     env.PHASE29_IDENTITY_CORRECTION_ENABLED==="true";
 }
 
+function persistentSuspensionAvailable(crm,env){
+  const {FirestoreStore}=require("../crm/storage");
+
+  return Boolean(
+    correctionActionsEnabled(env) &&
+    env.PHASE29_IDENTITY_SUSPENSION_ENABLED==="true" &&
+    env.K_SERVICE==="rental-assistant-staff-staging" &&
+    env.GOOGLE_CLOUD_PROJECT==="altruistic-platform" &&
+    env.CRM_SCOPE==="rental-staging" &&
+    env.CRM_DATABASE==="rental-email-staging" &&
+    env.CRM_BACKEND==="firestore" &&
+    env.CRM_DELIVERY_MODE==="disabled" &&
+    env.CRM_PRODUCTION_EMAIL_ENABLED==="false" &&
+    !env.FIRESTORE_EMULATOR_HOST &&
+    crm?.scope==="rental-staging" &&
+    crm.store instanceof FirestoreStore &&
+    crm.store.emulator===false &&
+    crm.store.databaseId==="rental-email-staging" &&
+    crm.store.base===
+      "https://firestore.googleapis.com/v1/projects/altruistic-platform/databases/rental-email-staging/documents/scopes/rental-staging"
+  );
+}
+
 const CORRECTION_ACTIONS=new Set([
   "inspect-correction",
   "correct",
@@ -67,10 +90,14 @@ async function executeCorrectionAction({
     );
   }
 
-  // Persistent database operations remain disabled
-  // until coordinated execution is released.
+  // Reversible suspension has its own release boundary.
+  // Permanent correction and deletion remain isolated.
+  const suspensionAction=
+    body.action==="suspend" || body.action==="restore";
 
-  if(!isolatedExecutionAvailable(crm)){
+  if(!isolatedExecutionAvailable(crm) &&
+     !(suspensionAction &&
+       persistentSuspensionAvailable(crm,env))){
     throw fail(
       409,
       "Coordinated identity correction is not released for this database"
@@ -292,7 +319,9 @@ async function executeIdentityAction({
         inspectionEnabled:true,
         isolatedExecutionEnabled:
           isolatedExecutionAvailable(crm),
-        firestoreExecutionEnabled:false
+        firestoreExecutionEnabled:false,
+        suspensionExecutionEnabled:
+          persistentSuspensionAvailable(crm,env)
       }
     };
   }

@@ -21,6 +21,7 @@ import {
   canExecuteCorrection,
   canExecuteSuspension,
   persistentIdentityExecutionAvailable,
+  persistentSuspensionExecutionAvailable,
   correctionInspectionCurrent,
   correctionResolutionLabel
 } from '../../core/identity-correction-policy';
@@ -429,7 +430,9 @@ export class ContactIdentityEditor {
   readonly resolutionLabel = correctionResolutionLabel;
 
   readonly executionAvailable = computed(() =>
-    persistentIdentityExecutionAvailable(this.state())
+    isSuspensionAction(this.action())
+      ? persistentSuspensionExecutionAvailable(this.state())
+      : persistentIdentityExecutionAvailable(this.state())
   );
 
   private inspectionSequence = 0;

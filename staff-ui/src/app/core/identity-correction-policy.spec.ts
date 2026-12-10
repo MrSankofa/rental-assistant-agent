@@ -224,7 +224,13 @@ describe('identity correction policy', () => {
 
   it('protects alternate identities from primary suspension', () => {
     expect(canExecuteSuspension(
-      released,
+      {
+        ...released,
+        correctionControls: {
+          ...released.correctionControls!,
+          suspensionExecutionEnabled: true
+        }
+      },
       {...identity, primary: false},
       'suspend'
     )).toBe(false);
@@ -236,7 +242,13 @@ describe('identity correction policy', () => {
     )).toBe(false);
 
     expect(canExecuteSuspension(
-      released,
+      {
+        ...released,
+        correctionControls: {
+          ...released.correctionControls!,
+          suspensionExecutionEnabled: true
+        }
+      },
       {...identity, suspended: true},
       'restore'
     )).toBe(true);
@@ -252,5 +264,77 @@ describe('identity correction policy', () => {
     expect(correctionResolutionLabel(
       'force-bypass'
     )).toBe('Review protected dependency');
+  });
+});
+
+describe('independent persistent suspension capability', () => {
+
+  const suspensionReleased: ContactIdentityInspection = {
+    ...inventory,
+    correctionControls: {
+      inspectionEnabled: true,
+      isolatedExecutionEnabled: false,
+      firestoreExecutionEnabled: false,
+      suspensionExecutionEnabled: true
+    }
+  };
+
+  it('allows suspension without releasing destructive correction', () => {
+
+    expect(canExecuteSuspension(
+      suspensionReleased, identity, 'suspend'
+    )).toBe(true);
+
+    expect(canExecuteCorrection(
+      suspensionReleased,
+      inspection,
+      identity,
+      'correct',
+      'staging'
+    )).toBe(false);
+  });
+
+  it('allows restoration only for a suspended identity', () => {
+
+    expect(canExecuteSuspension(
+      suspensionReleased,
+      {...identity, suspended: true},
+      'restore'
+    )).toBe(true);
+
+    expect(canExecuteSuspension(
+      suspensionReleased,
+      identity,
+      'restore'
+    )).toBe(false);
+  });
+
+  it('does not infer suspension release from destructive capability', () => {
+
+    expect(canExecuteSuspension(
+      released, identity, 'suspend'
+    )).toBe(false);
+  });
+
+  it('does not enable persistent suspension for a non-fictional staging identity', () => {
+
+    expect(canExecuteSuspension(
+      suspensionReleased,
+      {...identity, value: 'person@example.com'},
+      'suspend'
+    )).toBe(false);
+  });
+
+  it('does not enable persistent suspension for a staging phone', () => {
+
+    expect(canExecuteSuspension(
+      suspensionReleased,
+      {
+        ...identity,
+        type: 'phone',
+        value: '+13135550100'
+      },
+      'suspend'
+    )).toBe(false);
   });
 });
