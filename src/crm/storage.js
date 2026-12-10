@@ -2,6 +2,13 @@
 const copy = value => JSON.parse(JSON.stringify(value));
 
 const {
+  COLLECTION:revisionCollection,
+  ID:revisionId,
+  touchesProtectedDependencies,
+  prepareCoordinatedWrites
+}=require("./dependencyRevision");
+
+const {
   retentionFields,
   retentionUpdateMask
 }=require("./prospectRetention");
@@ -65,27 +72,62 @@ function validateCommit(writes) {
 
 // Only for unit tests and local demonstrations. Never use in production.
 class MemoryStore {
-  constructor() { this.rows = new Map(); }
+  constructor({dependencyCoordination=false}={}) {
+    this.rows = new Map();
+    this.dependencyCoordination=dependencyCoordination===true;
+  }
   key(collection, id) { return collection + "/" + id; }
   async get(collection, id) {
     const row = this.rows.get(this.key(collection, id));
     return row ? { value: copy(row.value), version: String(row.version) } : null;
   }
   async create(collection, id, value) {
+    if(collection===revisionCollection && id===revisionId){
+      throw Error("Dependency revision is storage-managed");
+    }
+    if(this.dependencyCoordination &&
+       touchesProtectedDependencies([{collection,operation:"create"}])){
+      try{
+        await this.commit([{
+          operation:"create",collection,id,value
+        }]);
+        return true;
+      }catch(error){
+        if(error instanceof StoreConflict){
+          if(await this.get(collection,id)) return false;
+        }
+        throw error;
+      }
+    }
     const key = this.key(collection, id);
     if (this.rows.has(key)) return false;
     this.rows.set(key, { value: copy(value), version: 1 });
     return true;
   }
   async replace(collection, id, value, expectedVersion) {
+    if(collection===revisionCollection && id===revisionId){
+      throw Error("Dependency revision is storage-managed");
+    }
+    if(this.dependencyCoordination &&
+       touchesProtectedDependencies([{collection,operation:"replace"}])){
+      await this.commit([{
+        operation:"replace",collection,id,value,
+        expectedVersion:String(expectedVersion || "")
+      }]);
+      return;
+    }
     const key = this.key(collection, id);
     const current = this.rows.get(key);
     if (!current || String(current.version) !== String(expectedVersion)) throw new StoreConflict();
     this.rows.set(key, { value: copy(value), version: current.version + 1 });
   }
 
-  async commit(writes) {
-    const operations = validateCommit(writes);
+  async commit(writes,options={}) {
+    const validated=validateCommit(writes);
+    const coordinated=await prepareCoordinatedWrites(
+      this,validated,options,StoreConflict
+    );
+    const operations=validateCommit(coordinated);
     const prepared = [];
 
     // Do not yield between checking and applying the batch.
@@ -141,7 +183,7 @@ class MemoryStore {
 // Firestore REST uses the Cloud Run service account via the metadata server.
 // Documents store one JSON payload to avoid implicit schema migration surprises.
 class FirestoreStore {
-  constructor({ projectId, scope, databaseId = "(default)", emulatorHost = "", fetchFn = globalThis.fetch }) {
+  constructor({ projectId, scope, databaseId = "(default)", emulatorHost = "", fetchFn = globalThis.fetch, dependencyCoordination = false }) {
     if (typeof fetchFn !== "function") throw new Error("Firestore requires Node.js 18 or newer");
     if (!/^[a-z0-9-]{5,63}$/.test(projectId || "")) throw new Error("Invalid project");
     if (!/^[a-z0-9-]{2,40}$/.test(scope || "")) throw new Error("Invalid CRM scope");
@@ -151,6 +193,7 @@ class FirestoreStore {
          !/^[a-z][a-z0-9-]{2,60}[a-z0-9]$/.test(databaseId))) {
       throw new Error("Invalid Firestore database ID");
     }
+    this.dependencyCoordination=dependencyCoordination===true;
     this.databaseId = databaseId;
     this.fetchFn = fetchFn;
     this.token = null;
@@ -222,6 +265,23 @@ class FirestoreStore {
     return doc.missing ? null : this.decode(doc);
   }
   async create(collection, id, value) {
+    if(collection===revisionCollection && id===revisionId){
+      throw Error("Dependency revision is storage-managed");
+    }
+    if(this.dependencyCoordination &&
+       touchesProtectedDependencies([{collection,operation:"create"}])){
+      try{
+        await this.commit([{
+          operation:"create",collection,id,value
+        }]);
+        return true;
+      }catch(error){
+        if(error instanceof StoreConflict){
+          if(await this.get(collection,id)) return false;
+        }
+        throw error;
+      }
+    }
     try {
       await this.request("POST", this.path(collection) + "?documentId=" + encodeURIComponent(id), this.encode(value,collection));
       return true;
@@ -231,6 +291,17 @@ class FirestoreStore {
     }
   }
   async replace(collection, id, value, expectedVersion) {
+    if(collection===revisionCollection && id===revisionId){
+      throw Error("Dependency revision is storage-managed");
+    }
+    if(this.dependencyCoordination &&
+       touchesProtectedDependencies([{collection,operation:"replace"}])){
+      await this.commit([{
+        operation:"replace",collection,id,value,
+        expectedVersion:String(expectedVersion || "")
+      }]);
+      return;
+    }
     if (!expectedVersion) throw new StoreConflict();
     const mask=retentionUpdateMask(collection)
       .map(field=>
@@ -248,8 +319,12 @@ class FirestoreStore {
     if (result.missing) throw new StoreConflict();
   }
 
-  async commit(writes) {
-    const operations = validateCommit(writes);
+  async commit(writes,options={}) {
+    const validated=validateCommit(writes);
+    const coordinated=await prepareCoordinatedWrites(
+      this,validated,options,StoreConflict
+    );
+    const operations=validateCommit(coordinated);
 
     const encoded = operations.map(write => {
       const path = this.path(write.collection, write.id);

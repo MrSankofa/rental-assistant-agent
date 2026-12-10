@@ -11,6 +11,10 @@ const {
 }=require("./identityCorrectionExecution");
 
 const {
+  readDependencyRevision
+}=require("./dependencyRevision");
+
+const {
   authorize,
   loadContact,
   recordsFor,
@@ -77,6 +81,15 @@ async function correctPrimaryIdentity(
       "Invalid correction clock"
     );
   }
+
+  // Capture the revision before inspecting dependencies.
+  // The final atomic commit must use this same revision.
+  const coordinationOptions=crm.store.dependencyCoordination
+    ?{
+      expectedDependencyRevision:
+        await readDependencyRevision(crm.store)
+    }
+    :{};
 
   const row=await loadContact(
     crm,contactId
@@ -389,7 +402,9 @@ async function correctPrimaryIdentity(
   );
 
   try{
-    await crm.store.commit(writes);
+    await crm.store.commit(
+      writes,coordinationOptions
+    );
 
   }catch(error){
     if(error instanceof StoreConflict){

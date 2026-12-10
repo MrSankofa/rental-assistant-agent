@@ -11,6 +11,10 @@ const {
 }=require("./identityCorrectionExecution");
 
 const {
+  readDependencyRevision
+}=require("./dependencyRevision");
+
+const {
   authorize,
   loadContact,
   legacyId,
@@ -62,6 +66,15 @@ async function correctUnusedAlternateIdentity(
      !Number.isFinite(now.getTime())){
     throw fail(400,"Invalid correction clock");
   }
+
+  // Capture the revision before inspecting dependencies.
+  // The final atomic commit must use this same revision.
+  const coordinationOptions=crm.store.dependencyCoordination
+    ?{
+      expectedDependencyRevision:
+        await readDependencyRevision(crm.store)
+    }
+    :{};
 
   const row=await loadContact(
     crm,contactId
@@ -299,7 +312,9 @@ async function correctUnusedAlternateIdentity(
   });
 
   try{
-    await crm.store.commit(writes);
+    await crm.store.commit(
+      writes,coordinationOptions
+    );
 
   }catch(error){
     if(error instanceof StoreConflict){
