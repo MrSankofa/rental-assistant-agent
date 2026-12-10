@@ -11,6 +11,21 @@ import { FormsModule } from '@angular/forms';
 
 import { CrmStore } from '../../core/crm-store';
 
+import { WorkspaceActions } from '../../core/workspace-actions';
+
+import {
+  IdentityCorrectionInspection,
+  isCorrectionAction,
+  isSuspensionAction,
+  canInspectCorrection,
+  canExecuteCorrection,
+  canExecuteSuspension,
+  persistentIdentityExecutionAvailable,
+  correctionInspectionCurrent,
+  correctionResolutionLabel
+} from '../../core/identity-correction-policy';
+
+
 import {
   ContactIdentity,
   ContactIdentityInspection,
@@ -75,6 +90,42 @@ import {
             </button>
           }
 
+          @if (record.correctionControls?.inspectionEnabled) {
+
+            @if (!identity.retiredAt) {
+
+              <button type="button"
+                      [disabled]="loading() || store.loading()"
+                      (click)="selectIdentity('correct', identity)">
+                Review correction
+              </button>
+
+              @if (!identity.primary) {
+                <button type="button"
+                        [disabled]="loading() || store.loading()"
+                        (click)="selectIdentity(
+                          'delete-incorrect', identity
+                        )">
+                  Review incorrect identity deletion
+                </button>
+              }
+
+              @if (identity.primary &&
+                   identity.suspended !== undefined) {
+                <button type="button"
+                        [disabled]="loading() || store.loading()"
+                        (click)="selectIdentity(
+                          identity.suspended ? 'restore' : 'suspend',
+                          identity
+                        )">
+                  {{ identity.suspended
+                    ? 'Review restoration'
+                    : 'Review suspension' }}
+                </button>
+              }
+            }
+          }
+
           @if (retireAvailable(identity)) {
             <button type="button"
                     [disabled]="store.loading()"
@@ -107,6 +158,42 @@ import {
                     )">
               Make primary
             </button>
+          }
+
+          @if (record.correctionControls?.inspectionEnabled) {
+
+            @if (!identity.retiredAt) {
+
+              <button type="button"
+                      [disabled]="loading() || store.loading()"
+                      (click)="selectIdentity('correct', identity)">
+                Review correction
+              </button>
+
+              @if (!identity.primary) {
+                <button type="button"
+                        [disabled]="loading() || store.loading()"
+                        (click)="selectIdentity(
+                          'delete-incorrect', identity
+                        )">
+                  Review incorrect identity deletion
+                </button>
+              }
+
+              @if (identity.primary &&
+                   identity.suspended !== undefined) {
+                <button type="button"
+                        [disabled]="loading() || store.loading()"
+                        (click)="selectIdentity(
+                          identity.suspended ? 'restore' : 'suspend',
+                          identity
+                        )">
+                  {{ identity.suspended
+                    ? 'Review restoration'
+                    : 'Review suspension' }}
+                </button>
+              }
+            }
           }
 
           @if (retireAvailable(identity)) {
@@ -181,9 +268,7 @@ import {
           @if (selectedIdentity(); as selected) {
 
             <h3>
-              {{ action() === 'make-primary'
-                ? 'Change primary contact method'
-                : 'Retire contact identity' }}
+              {{ submitLabel() }}
             </h3>
 
             <p><strong>{{ selected.value }}</strong></p>
@@ -199,6 +284,94 @@ import {
                 The previous primary identity is retained
                 for historical matching.
               </p>
+            } @else if (correctionAction(action())) {
+
+              <p class="muted">
+                Review protected dependencies before
+                changing identity ownership.
+              </p>
+
+              @if (action() === 'correct') {
+                <label>Replacement contact method
+                  <input [type]="selected.type === 'email'
+                                  ? 'email' : 'tel'"
+                         maxlength="254"
+                         [ngModel]="value()"
+                         (ngModelChange)="value.set($event);
+                           confirmed.set(false)">
+                </label>
+              }
+
+              <button type="button"
+                      [disabled]="loading() || store.loading()"
+                      (click)="inspectCorrection()">
+                Refresh dependency inspection
+              </button>
+
+              @if (correctionInspection(); as review) {
+                <section class="appointment-record">
+                  <h4>Protected dependencies</h4>
+
+                  @for (blocker of review.blockers;
+                        track blocker.code) {
+                    <div class="warning">
+                      <p>{{ blocker.message }}</p>
+
+                      @if (canResolve(blocker.resolutionAction)) {
+                        <button type="button"
+                                [disabled]="loading() || store.loading()"
+                                (click)="resolveBlocker(
+                                  blocker.resolutionAction
+                                )">
+                          {{ resolutionLabel(blocker.resolutionAction) }}
+                        </button>
+                      } @else {
+                        <small>
+                          {{ resolutionLabel(blocker.resolutionAction) }}
+                          - resolution not available in this drawer.
+                        </small>
+                      }
+                    </div>
+                  } @empty {
+                    <p>No correction blockers reported.</p>
+                  }
+
+                  @for (observation of review.observations;
+                        track $index) {
+                    <p class="muted">
+                      {{ observation.code }}
+                      @if (observation.collection) {
+                        ({{ observation.collection }})
+                      }
+                    </p>
+                  }
+                </section>
+              }
+
+              @if (!executionAvailable()) {
+                <div class="warning">
+                  Persistent identity correction is not yet
+                  released. Inspection does not authorize
+                  database changes.
+                </div>
+              }
+
+            } @else if (suspensionAction(action())) {
+
+              <p class="warning">
+                This operation changes identity eligibility
+                and invalidates previous authentication
+                credentials. Existing consent and rental
+                history remain protected.
+              </p>
+
+              @if (!executionAvailable()) {
+                <div class="warning">
+                  Persistent suspension and restoration
+                  are not yet released.
+                </div>
+              }
+
             } @else {
               <p class="warning">
                 This identity will no longer be eligible
@@ -208,7 +381,7 @@ import {
             }
 
             <button type="button"
-                    [disabled]="store.loading()"
+                    [disabled]="loading() || store.loading()"
                     (click)="resetForm()">
               Cancel selection
             </button>
@@ -246,6 +419,21 @@ import {
 })
 export class ContactIdentityEditor {
   readonly store = inject(CrmStore);
+  readonly actions = inject(WorkspaceActions);
+
+  readonly correctionInspection =
+    signal<IdentityCorrectionInspection | null>(null);
+
+  readonly correctionAction = isCorrectionAction;
+  readonly suspensionAction = isSuspensionAction;
+  readonly resolutionLabel = correctionResolutionLabel;
+
+  readonly executionAvailable = computed(() =>
+    persistentIdentityExecutionAvailable(this.state())
+  );
+
+  private inspectionSequence = 0;
+
 
   readonly engagementId = input.required<string>();
 
@@ -297,7 +485,12 @@ export class ContactIdentityEditor {
   }
 
   primaryAvailable(identity: ContactIdentity): boolean {
-    return canMakePrimary(identity, this.workspace());
+    return canMakePrimary(identity, this.workspace()) &&
+      !(this.state()?.identities ?? []).some(
+        current => current.primary &&
+          current.type === identity.type &&
+          current.suspended === true
+      );
   }
 
   hasUnsavedChanges(): boolean {
@@ -316,6 +509,8 @@ export class ContactIdentityEditor {
   }
 
   resetForm(): void {
+    ++this.inspectionSequence;
+    this.correctionInspection.set(null);
     this.action.set('add');
     this.identityType.set('email');
     this.purpose.set('personal');
@@ -326,7 +521,7 @@ export class ContactIdentityEditor {
   }
 
   selectIdentity(
-    action: 'make-primary' | 'retire',
+    action: Exclude<IdentityAction, 'add'>,
     identity: ContactIdentity
   ): void {
     if (action === 'make-primary' &&
@@ -335,18 +530,161 @@ export class ContactIdentityEditor {
     if (action === 'retire' &&
         !this.retireAvailable(identity)) return;
 
+    if (this.loading() || this.store.loading()) return;
+
+    if (isCorrectionAction(action) &&
+        !canInspectCorrection(
+          this.state(), identity, action
+        )) return;
+
+    if (isSuspensionAction(action) &&
+        (
+          !this.state()?.correctionControls?.inspectionEnabled ||
+          !identity.primary ||
+          identity.retiredAt ||
+          identity.suspended === undefined ||
+          (action === 'suspend' && identity.suspended) ||
+          (action === 'restore' && !identity.suspended)
+        )) return;
+
+    ++this.inspectionSequence;
+    this.correctionInspection.set(null);
+    this.value.set('');
+
     this.action.set(action);
     this.selectedIdentity.set(identity);
     this.reason.set('');
     this.confirmed.set(false);
     this.error.set('');
+
+    if (isCorrectionAction(action)) {
+      void this.inspectCorrection();
+    }
+  }
+
+  async inspectCorrection(): Promise<void> {
+    const record = this.state();
+    const selected = this.selectedIdentity();
+    const action = this.action();
+    const engagementId = this.engagementId();
+
+    if (!record || !selected ||
+        !isCorrectionAction(action) ||
+        this.loading() ||
+        this.store.loading()) return;
+
+    const sequence = ++this.inspectionSequence;
+
+    this.loading.set(true);
+    this.confirmed.set(false);
+    this.error.set('');
+    this.correctionInspection.set(null);
+
+    try {
+      const result = await this.store.api
+        .post<IdentityCorrectionInspection>(
+          this.store.api.prospectUrl(engagementId) +
+            '/identities',
+          {
+            action: 'inspect-correction',
+            identityId: selected.id,
+            correctionAction: action
+          }
+        );
+
+      if (sequence !== this.inspectionSequence ||
+          engagementId !== this.engagementId()) return;
+
+      if (!correctionInspectionCurrent(
+            this.state(),
+            result,
+            this.selectedIdentity(),
+            this.action()
+          ) ||
+          !Array.isArray(result.blockers) ||
+          !Array.isArray(result.observations)) {
+        throw Error(
+          'Identity changed. Refresh identity records.'
+        );
+      }
+
+      this.correctionInspection.set(result);
+
+    } catch (error) {
+      if (sequence === this.inspectionSequence) {
+        this.error.set(this.store.api.errorMessage(error));
+      }
+
+    } finally {
+      if (sequence === this.inspectionSequence) {
+        this.loading.set(false);
+      }
+    }
+  }
+
+  canResolve(action: string): boolean {
+    if (action === 'review-appointment') {
+      return this.store.dashboard()?.manualToursEnabled === true;
+    }
+
+    if (action === 'review-authentication') {
+      return this.selectedIdentity()?.primary === true &&
+        this.selectedIdentity()?.suspended === false;
+    }
+
+    return [
+      'refresh-identity-records',
+      'refresh-dependency-review',
+      'correct-primary'
+    ].includes(action);
+  }
+
+  resolveBlocker(action: string): void {
+    if (this.loading() || this.store.loading()) return;
+
+    if (!this.canResolve(action)) return;
+
+    const selected = this.selectedIdentity();
+
+    if (action === 'refresh-identity-records') {
+      void this.load(this.engagementId());
+      return;
+    }
+
+    if (action === 'refresh-dependency-review') {
+      void this.inspectCorrection();
+      return;
+    }
+
+    if (action === 'correct-primary' && selected) {
+      this.selectIdentity('correct', selected);
+      return;
+    }
+
+    if (action === 'review-authentication' && selected) {
+      this.selectIdentity('suspend', selected);
+      return;
+    }
+
+    if (action === 'review-appointment') {
+      if (this.hasUnsavedChanges() &&
+          !window.confirm(
+            'Leave this identity review and discard unsaved changes?'
+          )) return;
+
+      this.actions.open('tour', this.engagementId());
+    }
   }
 
   submitLabel(): string {
     return ({
       add: 'Add contact identity',
       'make-primary': 'Confirm primary identity',
-      retire: 'Confirm identity retirement'
+      retire: 'Confirm identity retirement',
+      correct: 'Correct identity',
+      'delete-incorrect': 'Delete incorrect identity',
+      suspend: 'Suspend primary identity',
+      restore: 'Restore primary identity'
     })[this.action()];
   }
 
@@ -369,7 +707,29 @@ export class ContactIdentityEditor {
 
     if (!selected) return false;
 
-    return this.action() === 'make-primary'
+    const action = this.action();
+
+    if (isCorrectionAction(action)) {
+      if (action === 'correct' && !this.value().trim()) {
+        return false;
+      }
+
+      return canExecuteCorrection(
+        this.state(),
+        this.correctionInspection(),
+        selected,
+        action,
+        this.workspace()
+      );
+    }
+
+    if (isSuspensionAction(action)) {
+      return canExecuteSuspension(
+        this.state(), selected, action
+      );
+    }
+
+    return action === 'make-primary'
       ? this.primaryAvailable(selected)
       : this.retireAvailable(selected);
   }
@@ -440,7 +800,16 @@ export class ContactIdentityEditor {
           }
         : {
             ...common,
-            identityId: this.selectedIdentity()?.id
+            identityId: this.selectedIdentity()?.id,
+            ...(this.action() === 'correct'
+              ? {
+                  value: normalizeIdentityDraft(
+                    this.selectedIdentity()!.type,
+                    this.value(),
+                    this.workspace()
+                  )
+                }
+              : {})
           };
 
       const saved = await this.store.mutate(

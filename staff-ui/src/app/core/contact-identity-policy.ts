@@ -9,7 +9,11 @@ export type IdentityPurpose =
 export type IdentityAction =
   'add' |
   'make-primary' |
-  'retire';
+  'retire' |
+  'correct' |
+  'delete-incorrect' |
+  'suspend' |
+  'restore';
 
 export interface ContactIdentity {
   id: string;
@@ -17,6 +21,7 @@ export interface ContactIdentity {
   value: string;
   purpose: IdentityPurpose;
   primary: boolean;
+  suspended?: boolean;
   retiredAt: string | null;
   permissions: {
     matching: boolean;
@@ -29,6 +34,11 @@ export interface ContactIdentityInspection {
   contactId: string;
   version: string;
   identities: ContactIdentity[];
+  correctionControls?: {
+    inspectionEnabled: boolean;
+    isolatedExecutionEnabled: boolean;
+    firestoreExecutionEnabled: boolean;
+  };
 }
 
 export function canMakePrimary(
@@ -114,6 +124,10 @@ export function identityStatus(
   identity: ContactIdentity
 ): string {
   if (identity.retiredAt) return 'Retired';
+  if (identity.primary && identity.suspended) {
+    return 'Primary - suspended';
+  }
+
   if (identity.primary) return 'Primary';
   return 'Matching only';
 }

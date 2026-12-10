@@ -338,3 +338,55 @@ test.each([
   expect(f.crm.store.commit)
     .not.toHaveBeenCalled();
 });
+
+test("identity inventory explicitly projects unsuspended primary state",async()=>{
+  const f=await fixture();
+
+  const result=await f.request({},{
+    method:"GET"
+  });
+
+  expect(result.identities).toContainEqual(
+    expect.objectContaining({
+      id:f.identityId,
+      primary:true,
+      suspended:false
+    })
+  );
+});
+
+test("identity inventory projects suspension after administrative operation",async()=>{
+  const f=await fixture();
+
+  await f.operation("suspend");
+
+  const result=await f.request({},{
+    method:"GET"
+  });
+
+  expect(result.identities).toContainEqual(
+    expect.objectContaining({
+      id:f.identityId,
+      primary:true,
+      suspended:true
+    })
+  );
+});
+
+test("identity inventory projects restored state",async()=>{
+  const f=await fixture();
+
+  await f.operation("suspend");
+  await f.operation("restore");
+
+  const result=await f.request({},{
+    method:"GET"
+  });
+
+  expect(result.identities).toContainEqual(
+    expect.objectContaining({
+      id:f.identityId,
+      suspended:false
+    })
+  );
+});

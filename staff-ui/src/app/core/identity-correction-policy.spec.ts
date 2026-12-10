@@ -1,0 +1,256 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  ContactIdentity,
+  ContactIdentityInspection
+} from './contact-identity-policy';
+
+import {
+  IdentityCorrectionInspection,
+  canInspectCorrection,
+  canExecuteCorrection,
+  canExecuteSuspension,
+  correctionInspectionCurrent,
+  correctionResolutionLabel,
+  persistentIdentityExecutionAvailable
+} from './identity-correction-policy';
+
+const identity: ContactIdentity = {
+  id: 'ci_' + 'a'.repeat(40),
+  type: 'email',
+  value: 'fictional@example.test',
+  purpose: 'personal',
+  primary: true,
+  suspended: false,
+  retiredAt: null,
+  permissions: {
+    matching: true,
+    authentication: false,
+    communication: false
+  }
+};
+
+const inventory: ContactIdentityInspection = {
+  contactId: 'c_' + 'b'.repeat(40),
+  version: 'version-1',
+  identities: [identity],
+  correctionControls: {
+    inspectionEnabled: true,
+    isolatedExecutionEnabled: false,
+    firestoreExecutionEnabled: false
+  }
+};
+
+const released: ContactIdentityInspection = {
+  ...inventory,
+  correctionControls: {
+    inspectionEnabled: true,
+    isolatedExecutionEnabled: false,
+    firestoreExecutionEnabled: true
+  }
+};
+
+const inspection: IdentityCorrectionInspection = {
+  contactId: inventory.contactId,
+  version: inventory.version,
+  action: 'correct',
+  identity: {
+    ...identity,
+    suspended: false
+  },
+  dependencies: {
+    coverageComplete: true,
+    ownershipConflict: false,
+    activeAuthentication: false,
+    unresolvedDelivery: false,
+    activeAppointmentDependency: false,
+    historicalUsage: false
+  },
+  blockers: [],
+  observations: [],
+  execution: {
+    isolatedTestEnabled: false,
+    firestoreEnabled: true,
+    productionEnabled: false
+  }
+};
+
+describe('identity correction policy', () => {
+  it('allows inspection independently of execution', () => {
+    expect(canInspectCorrection(
+      inventory, identity, 'correct'
+    )).toBe(true);
+
+    expect(persistentIdentityExecutionAvailable(
+      inventory
+    )).toBe(false);
+  });
+
+  it('requires explicit inspection capability', () => {
+    expect(canInspectCorrection({
+      ...inventory,
+      correctionControls: undefined
+    }, identity, 'correct')).toBe(false);
+  });
+
+  it('never offers primary identity deletion', () => {
+    expect(canInspectCorrection(
+      inventory, identity, 'delete-incorrect'
+    )).toBe(false);
+  });
+
+  it('allows alternate deletion inspection', () => {
+    expect(canInspectCorrection(
+      inventory,
+      {...identity, primary: false},
+      'delete-incorrect'
+    )).toBe(true);
+  });
+
+  it('protects retired identities', () => {
+    expect(canInspectCorrection(
+      inventory,
+      {...identity, retiredAt: '2026-12-10'},
+      'correct'
+    )).toBe(false);
+  });
+
+  it('blocks real database correction by default', () => {
+    expect(canExecuteCorrection(
+      inventory, inspection, identity,
+      'correct', 'staging'
+    )).toBe(false);
+  });
+
+  it('requires explicit server execution release', () => {
+    expect(canExecuteCorrection(
+      released,
+      {
+        ...inspection,
+        execution: {
+          ...inspection.execution,
+          firestoreEnabled: false
+        }
+      },
+      identity, 'correct', 'staging'
+    )).toBe(false);
+  });
+
+  it('requires complete dependency coverage', () => {
+    expect(canExecuteCorrection(
+      released,
+      {
+        ...inspection,
+        dependencies: {
+          ...inspection.dependencies,
+          coverageComplete: false
+        }
+      },
+      identity, 'correct', 'staging'
+    )).toBe(false);
+  });
+
+  it('blocks unresolved dependencies', () => {
+    expect(canExecuteCorrection(
+      released,
+      {
+        ...inspection,
+        blockers: [{
+          code: 'APPOINTMENT_DEPENDENCY',
+          message: 'Review appointment',
+          resolutionAction: 'review-appointment'
+        }]
+      },
+      identity, 'correct', 'staging'
+    )).toBe(false);
+  });
+
+  it('rejects stale inspection versions', () => {
+    expect(correctionInspectionCurrent(
+      released,
+      {...inspection, version: 'stale'},
+      identity, 'correct'
+    )).toBe(false);
+  });
+
+  it('rejects inspection for a different contact', () => {
+    expect(correctionInspectionCurrent(
+      released,
+      {
+        ...inspection,
+        contactId: 'c_' + 'f'.repeat(40)
+      },
+      identity, 'correct'
+    )).toBe(false);
+  });
+
+  it('rejects inspection for a different operation', () => {
+    expect(correctionInspectionCurrent(
+      released,
+      inspection,
+      identity,
+      'delete-incorrect'
+    )).toBe(false);
+  });
+
+  it('rejects inspection for another identity', () => {
+    expect(correctionInspectionCurrent(
+      released,
+      inspection,
+      {...identity, id: 'ci_' + 'f'.repeat(40)},
+      'correct'
+    )).toBe(false);
+  });
+
+  it('allows only explicitly released eligible correction', () => {
+    expect(canExecuteCorrection(
+      released, inspection, identity,
+      'correct', 'staging'
+    )).toBe(true);
+  });
+
+  it('requires separate production execution authorization', () => {
+    expect(canExecuteCorrection(
+      released, inspection, identity,
+      'correct', 'live'
+    )).toBe(false);
+  });
+
+  it('blocks suspension before persistent release', () => {
+    expect(canExecuteSuspension(
+      inventory, identity, 'suspend'
+    )).toBe(false);
+  });
+
+  it('protects alternate identities from primary suspension', () => {
+    expect(canExecuteSuspension(
+      released,
+      {...identity, primary: false},
+      'suspend'
+    )).toBe(false);
+  });
+
+  it('requires explicit suspended state for restoration', () => {
+    expect(canExecuteSuspension(
+      released, identity, 'restore'
+    )).toBe(false);
+
+    expect(canExecuteSuspension(
+      released,
+      {...identity, suspended: true},
+      'restore'
+    )).toBe(true);
+  });
+
+  it('labels protected appointment resolution', () => {
+    expect(correctionResolutionLabel(
+      'review-appointment'
+    )).toBe('Open appointment controls');
+  });
+
+  it('does not describe an unknown resolution as available', () => {
+    expect(correctionResolutionLabel(
+      'force-bypass'
+    )).toBe('Review protected dependency');
+  });
+});

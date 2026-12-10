@@ -258,8 +258,36 @@ async function executeIdentityAction({
       isolatedExecutionAvailable
     }=require("../crm/identityCorrectionService");
 
+    const {
+      loadContact
+    }=require("../crm/alternateContactIdentities");
+
+    const {
+      identitySuspended
+    }=require("../crm/contactIdentitySuspension");
+
+    const row=await loadContact(
+      crm,contactId
+    );
+
+    if(row.version!==result.version){
+      throw fail(
+        409,
+        "Contact changed; refresh identity records"
+      );
+    }
+
     return {
       ...result,
+
+      identities:result.identities.map(identity=>({
+        ...identity,
+        suspended:identity.primary===true &&
+          identitySuspended(
+            row.value,identity.type
+          )
+      })),
+
       correctionControls:{
         inspectionEnabled:true,
         isolatedExecutionEnabled:
