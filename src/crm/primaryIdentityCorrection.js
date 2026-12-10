@@ -3,9 +3,12 @@
 const crypto=require("crypto");
 
 const {
-  MemoryStore,
   StoreConflict
 }=require("./storage");
+
+const {
+  isolatedCorrectionAvailable
+}=require("./identityCorrectionExecution");
 
 const {
   authorize,
@@ -45,10 +48,11 @@ async function correctPrimaryIdentity(
   authorize(crm,actor);
 
   // Isolated transaction verification only.
-  // Production and deployed staging remain protected.
+  // MemoryStore and the dedicated managed integration
+  // database are supported. Application databases
+  // remain protected.
 
-  if(crm.scope!=="rental-staging" ||
-     !(crm.store instanceof MemoryStore)){
+  if(!isolatedCorrectionAvailable(crm)){
     throw fail(
       409,
       "Coordinated primary correction is not released"
@@ -198,8 +202,9 @@ async function correctPrimaryIdentity(
     );
   }
 
-  // The global coverage observation is not bypassed
-  // for a real database. See the MemoryStore guard.
+  // Incomplete global coverage is permitted only
+  // inside the explicitly isolated test boundary.
+  // Application database execution remains blocked.
 
   const timestamp=now.toISOString();
 

@@ -3,9 +3,12 @@
 const crypto=require("crypto");
 
 const {
-  MemoryStore,
   StoreConflict
 }=require("./storage");
+
+const {
+  isolatedCorrectionAvailable
+}=require("./identityCorrectionExecution");
 
 const {
   authorize,
@@ -40,15 +43,11 @@ async function correctUnusedAlternateIdentity(
 ){
   authorize(crm,actor);
 
-  // This increment exercises the transaction against
-  // isolated fictional data only.
-  //
-  // Do not replace this restriction with an environment
-  // flag until provider and concurrent-writer safety
-  // has been verified.
+  // Only isolated fictional transaction verification.
+  // The dedicated integration database is supported;
+  // deployed staging and production remain blocked.
 
-  if(crm.scope!=="rental-staging" ||
-     !(crm.store instanceof MemoryStore)){
+  if(!isolatedCorrectionAvailable(crm)){
     throw fail(
       409,
       "Coordinated identity correction is not released"
@@ -188,9 +187,9 @@ async function correctUnusedAlternateIdentity(
     );
   }
 
-  // The global execution coverage observation is not
-  // ignored in production. This code is restricted
-  // above to isolated MemoryStore transaction tests.
+  // Global coverage is not bypassed for application
+  // databases. This exception is limited to explicitly
+  // isolated transaction verification.
 
   const timestamp=now.toISOString();
 
