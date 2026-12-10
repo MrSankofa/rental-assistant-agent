@@ -84,6 +84,7 @@ function fixture(){
     return deliverVerifiedAuthentication(
       crm,input,{
         env,now,
+        requestCreatedAt:now-1000,
         loadCandidates,
         issue,deliver,
         ...overrides
@@ -154,6 +155,11 @@ test("worker issues authentication link only for eligible prospect",async()=>{
 
   expect(f.issue)
     .toHaveBeenCalledTimes(1);
+
+  expect(f.issue.mock.calls[0][2])
+    .toMatchObject({
+      requestCreatedAt:now-1000
+    });
 
   expect(f.deliver)
     .toHaveBeenCalledTimes(1);

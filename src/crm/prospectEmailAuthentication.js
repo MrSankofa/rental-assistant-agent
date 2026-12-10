@@ -192,6 +192,14 @@ async function deliverVerifiedAuthentication(
     throw Error("Authentication worker not authorized");
   }
 
+  // Queued authentication requires trusted request provenance.
+  if(!Number.isSafeInteger(requestCreatedAt) ||
+     requestCreatedAt<0 ||
+     !Number.isSafeInteger(now) ||
+     requestCreatedAt>now){
+    return ACCEPTED;
+  }
+
   const request=normalizeRequest(input);
 
   if(!request){
@@ -250,9 +258,7 @@ async function deliverVerifiedAuthentication(
   },{
     clock:()=>now,
     ttlMs:AUTH_LINK_TTL_MS,
-    ...(requestCreatedAt===undefined
-      ?{}
-      :{requestCreatedAt})
+    requestCreatedAt
   });
 
   const message=makeAuthenticationEmail({

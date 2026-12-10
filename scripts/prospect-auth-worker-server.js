@@ -115,9 +115,9 @@ function makeHandler({
 
       const result=await processRequest(
         crm,id,{
-          authenticate:(request,{now})=>
+          authenticate:(request,{now,requestCreatedAt})=>
             authenticate(
-              crm,request,{env,now}
+              crm,request,{env,now,requestCreatedAt}
             )
         }
       );
