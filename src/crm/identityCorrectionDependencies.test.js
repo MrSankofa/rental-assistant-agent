@@ -538,3 +538,74 @@ test("unrelated prospect sessions do not block inspection",async()=>{
   expect((await inspect(crm))
     .activeAuthentication).toBe(false);
 });
+
+test("successfully associated command is not an active command",async()=>{
+
+  const crm=await fixture();
+
+  await crm.store.create(
+    "appointment-association-commands",
+    "fictional-associated-command",{
+      id:"fictional-associated-command",
+      contactId,
+      engagementId,
+      status:"associated"
+    }
+  );
+
+  const result=await inspect(crm);
+
+  expect(result.activeAppointmentDependency)
+    .toBe(false);
+
+  expect(result.coverageComplete)
+    .toBe(false);
+});
+
+test("associated command does not conceal an active appointment",async()=>{
+
+  const crm=await fixture();
+
+  await crm.store.create(
+    "appointment-association-commands",
+    "fictional-associated-command",{
+      id:"fictional-associated-command",
+      contactId,
+      engagementId,
+      status:"associated"
+    }
+  );
+
+  await crm.store.create(
+    "bookings","fictional-active-booking",{
+      id:"fictional-active-booking",
+      engagementId,
+      status:"scheduled"
+    }
+  );
+
+  expect(await inspect(crm))
+    .toMatchObject({
+      activeAppointmentDependency:true
+    });
+});
+
+test("unknown appointment command status remains protected",async()=>{
+
+  const crm=await fixture();
+
+  await crm.store.create(
+    "appointment-association-commands",
+    "fictional-unknown-command",{
+      id:"fictional-unknown-command",
+      contactId,
+      engagementId,
+      status:"unexpected-state"
+    }
+  );
+
+  expect(await inspect(crm))
+    .toMatchObject({
+      activeAppointmentDependency:true
+    });
+});

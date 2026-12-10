@@ -45,6 +45,7 @@ const CLOSED_BOOKINGS=new Set([
 ]);
 
 const CLOSED_COMMANDS=new Set([
+  "associated",
   "completed",
   "cancelled",
   "rejected",

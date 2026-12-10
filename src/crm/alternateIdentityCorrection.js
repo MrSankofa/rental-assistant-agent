@@ -83,7 +83,7 @@ async function correctUnusedAlternateIdentity(
     record=>record.id===operation.identityId
   );
 
-  if(!selected){
+  if(!selected || selected.retiredAt){
     throw fail(409,"Identity unavailable");
   }
 
@@ -134,6 +134,8 @@ async function correctUnusedAlternateIdentity(
        registry.scope!==crm.scope ||
        registry.contactId!==contactId ||
        registry.type!==selected.type ||
+       registry.revokedAt ||
+       registry.retiredAt ||
        registry.matchingOnly!==true){
       throw fail(
         409,
