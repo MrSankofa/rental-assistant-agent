@@ -14,6 +14,12 @@ import { WorkspaceActions } from '../../core/workspace-actions';
 import { CrmStore } from '../../core/crm-store';
 
 import {
+  archiveAvailable,
+  archiveCanSave,
+  resolutionRequestFields
+} from '../../core/lifecycle-resolution-policy';
+
+import {
   Prospect,
   ArchiveInspection,
   ArchivedProspect,
@@ -139,11 +145,46 @@ import { StatusChip } from '../../shared/status-chip';
             @if (result.canArchive) {
               <h3>Eligible for archive</h3>
               <p>Contact and rental history will be retained.</p>
+            } @else if (archiveEligible()) {
+              <h3>Archive and resolve routine work</h3>
+
+              <p>
+                Preserve this rental milestone and cancel
+                the obsolete routine tasks listed below.
+              </p>
+
+              @for (task of result.resolvableTasks || []; track task.id) {
+                <article class="appointment-record">
+                  <div>
+                    <strong>{{ task.summary }}</strong>
+                    <small>{{ task.status }}</small>
+                  </div>
+                  <span class="status-chip">Eligible</span>
+                </article>
+              }
+
+              <label class="checkbox-label">
+                <input type="checkbox"
+                       [ngModel]="resolveConfirmed()"
+                       (ngModelChange)="resolveConfirmed.set($event);
+                         confirmed.set(false)">
+                I authorize cancellation of all listed routine tasks.
+              </label>
             } @else {
               <div class="warning">
                 Cannot archive yet:
                 {{ result.blockers.length }} restrictions
               </div>
+
+              @for (task of result.protectedTasks || []; track task.id) {
+                <article class="archive-blocker">
+                  <strong>{{ task.summary }}</strong>
+                  <p>Protected work: {{ task.status }}</p>
+                  @if (task.deliveryStatus) {
+                    <p>Delivery: {{ task.deliveryStatus }}</p>
+                  }
+                </article>
+              }
 
               @for (reason of result.blockers; track reason) {
                 <article class="archive-blocker">
@@ -250,7 +291,7 @@ import { StatusChip } from '../../shared/status-chip';
         }
 
         @if ((mode() === 'active' &&
-              inspection()?.canArchive) ||
+              archiveEligible()) ||
              (archivedSelection() && !archivedSelection()?.superseded)) {
           <label>Reason
             <textarea maxlength="300"
@@ -267,9 +308,16 @@ import { StatusChip } from '../../shared/status-chip';
 
           <button class="primary"
                   [disabled]="!confirmed() ||
-                   reason().trim().length < 3 || store.loading()"
+                   reason().trim().length < 3 ||
+                   reason().length > 300 ||
+                   (mode() === 'active' && !archiveOperationEligible()) ||
+                   store.loading()"
                   (click)="save()">
-            {{ mode() === 'active' ? 'Archive prospect' : 'Restore prospect' }}
+            {{ mode() === 'active'
+              ? inspection()?.canArchive
+                ? 'Archive prospect'
+                : 'Resolve tasks and archive'
+              : 'Restore prospect' }}
           </button>
         }
       </section>
@@ -331,6 +379,19 @@ export class Archive {
 
   readonly selected = signal<Prospect | null>(null);
   readonly inspection = signal<ArchiveInspection | null>(null);
+
+  readonly resolveConfirmed = signal(false);
+
+  readonly archiveEligible = computed(() =>
+    archiveAvailable(this.inspection())
+  );
+
+  readonly archiveOperationEligible = computed(() =>
+    archiveCanSave(
+      this.inspection(),
+      this.resolveConfirmed()
+    )
+  );
 
   readonly archived = signal<ArchivedProspect[]>([]);
   readonly archivedSelection = signal<ArchivedProspect | null>(null);
@@ -466,6 +527,7 @@ export class Archive {
     this.sequence++;
     this.selected.set(null);
     this.inspection.set(null);
+    this.resolveConfirmed.set(false);
     this.archivedSelection.set(null);
     this.confirmed.set(false);
     this.reason.set('');
@@ -538,10 +600,36 @@ export class Archive {
     if (!record || !this.confirmed() ||
         this.reason().trim().length < 3) return;
 
+    if (this.store.loading() ||
+        this.reason().length>300 ||
+        !this.store.dashboard()?.prospectArchiveEnabled) return;
+
     if (this.mode() === 'active' &&
-        !this.inspection()?.canArchive) return;
+        !this.archiveOperationEligible()) return;
 
     if (this.archivedSelection()?.superseded) return;
+
+    let resolution:Record<string,unknown>={};
+
+    const inspection=this.inspection();
+
+    if(this.mode()==='active' &&
+       inspection &&
+       !inspection.canArchive){
+
+      try{
+        resolution=resolutionRequestFields(
+          inspection,this.resolveConfirmed()
+        );
+      }catch(error){
+        this.error.set(this.store.api.errorMessage(error));
+        return;
+      }
+
+      if(!window.confirm(
+        'Archive this prospect and cancel the listed routine tasks?'
+      )) return;
+    }
 
     const saved = await this.store.mutate(
       this.store.api.prospectUrl(record.engagementId)
@@ -551,11 +639,18 @@ export class Archive {
           ? 'archive' : 'restore',
         reason: this.reason(),
         confirmed: true,
-        expectedVersion: record.version
+        expectedVersion: record.version,
+        ...resolution
       },
       'Archive operation completed.'
     );
 
-    if (saved) await this.changeMode(this.mode());
+    if (saved) {
+      await this.changeMode(this.mode());
+    }else{
+      this.confirmed.set(false);
+      this.resolveConfirmed.set(false);
+      this.error.set(this.store.error());
+    }
   }
 }

@@ -415,6 +415,16 @@ export class MilestoneEditor {
       this.store.dashboard()?.workspace ?? '',
       this.store.dashboard()?.actionsEnabled === true,
       this.store.dashboard()?.phase24Enabled === true
+    ).filter(stage=>
+      !this.store.dashboard()?.flexibleProgressEnabled ||
+      ![
+        'APPLICATION_INVITED',
+        'APPLICATION_RECEIVED'
+      ].includes(stage) &&
+      !(
+        stage==='UNDER_LANDLORD_REVIEW' &&
+        this.prospect()?.stage==='APPLICATION_RECEIVED'
+      )
     )
   );
 

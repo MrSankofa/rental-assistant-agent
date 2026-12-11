@@ -1,5 +1,6 @@
 import {
   Component,
+  computed,
   effect,
   inject,
   input,
@@ -9,7 +10,15 @@ import {
 import { FormsModule } from '@angular/forms';
 import { CrmStore } from '../../core/crm-store';
 
-interface ProgressRecord {
+import {
+  ProgressResolution,
+  progressOptions,
+  progressRequiresResolution,
+  progressCanSave,
+  resolutionRequestFields
+} from '../../core/lifecycle-resolution-policy';
+
+interface ProgressRecord extends ProgressResolution {
   engagementId: string;
   stage: string;
   version: string;
@@ -29,7 +38,7 @@ interface ProgressRecord {
     @if (record(); as row) {
       <h3 class="section-title">Alternative rental progress</h3>
 
-      @if (row.actions.length) {
+      @if (options().length) {
         <form class="inspector-form"
               #progressForm="ngForm"
               (ngSubmit)="save()">
@@ -38,7 +47,7 @@ interface ProgressRecord {
             <select name="action"
                     [ngModel]="action()"
                     (ngModelChange)="changeAction($event)">
-              @for (option of row.actions; track option) {
+              @for (option of options(); track option) {
                 <option [value]="option">
                   {{ label(option) }}
                 </option>
@@ -112,8 +121,42 @@ interface ProgressRecord {
             </p>
           }
 
+          @if (requiresResolution()) {
+            <section class="record-summary">
+              <strong>Resolve obsolete routine work</strong>
+
+              @for (task of row.resolvableTasks || []; track task.id) {
+                <article class="appointment-record">
+                  <div>
+                    <strong>{{ task.summary }}</strong>
+                    <small>{{ task.status }}</small>
+                    @if (task.deliveryStatus) {
+                      <small>Delivery: {{ task.deliveryStatus }}</small>
+                    }
+                  </div>
+                  <span class="status-chip">Eligible</span>
+                </article>
+              }
+
+              <p class="muted">
+                These tasks will be cancelled together with
+                the confirmed lifecycle operation.
+                No contact attempt will be fabricated.
+              </p>
+
+              <label class="checkbox-label">
+                <input type="checkbox"
+                       name="resolveTasks"
+                       [ngModel]="resolveConfirmed()"
+                       (ngModelChange)="resolveConfirmed.set($event)">
+                I authorize cancellation of all listed routine tasks.
+              </label>
+            </section>
+          }
+
           <button class="primary"
                   [disabled]="progressForm.invalid ||
+                    !operationEligible() ||
                     busy() || store.loading() ||
                     !action() ||
                     (action() === 'application-invited'
@@ -128,16 +171,32 @@ interface ProgressRecord {
         </form>
       }
 
+      @for (task of row.protectedTasks || []; track task.id) {
+        <article class="archive-blocker">
+          <strong>{{ task.summary }}</strong>
+          <p>Protected work: {{ task.status }}</p>
+          @if (task.deliveryStatus) {
+            <p>Delivery: {{ task.deliveryStatus }}</p>
+          }
+        </article>
+      }
+
       @for (blocker of row.blockers; track blocker) {
         <p class="warning">{{ blocker }}</p>
       }
 
-      @if (!row.actions.length && !row.blockers.length) {
+      @if (!options().length && !row.blockers.length) {
         <p class="muted">
           No alternative progress actions are available
           at this stage.
         </p>
       }
+
+      <button type="button"
+              [disabled]="busy() || store.loading()"
+              (click)="refresh()">
+        Refresh progression eligibility
+      </button>
     }
   `
 })
@@ -150,6 +209,26 @@ export class ProgressEditor {
   readonly action = signal('');
   readonly busy = signal(false);
   readonly error = signal('');
+
+  readonly resolveConfirmed = signal(false);
+
+  readonly options = computed(() =>
+    progressOptions(this.record())
+  );
+
+  readonly requiresResolution = computed(() =>
+    progressRequiresResolution(
+      this.record(),this.action()
+    )
+  );
+
+  readonly operationEligible = computed(() =>
+    progressCanSave(
+      this.record(),
+      this.action(),
+      this.resolveConfirmed()
+    )
+  );
 
   applicationUrl = '';
   delivered = false;
@@ -176,6 +255,7 @@ export class ProgressEditor {
   }
 
   resetFields():void {
+    this.resolveConfirmed.set(false);
     this.applicationUrl='';
     this.delivered=false;
     this.submissionReference='';
@@ -194,8 +274,18 @@ export class ProgressEditor {
       this.delivered ||
       this.submissionReference ||
       this.reason ||
-      this.action() !== (this.record()?.actions[0] ?? '')
+      this.resolveConfirmed() ||
+      this.action() !== (this.options()[0] ?? '')
     );
+  }
+
+  async refresh():Promise<void> {
+    if(this.busy() || this.store.loading()) return;
+
+    if(this.hasUnsavedChanges() &&
+       !window.confirm('Discard unsaved progression changes?')) return;
+
+    await this.load(this.engagementId());
   }
 
   async load(id:string):Promise<void> {
@@ -217,12 +307,16 @@ export class ProgressEditor {
 
       if(sequence!==this.sequence) return;
 
-      if(row.engagementId!==id){
+      if(row.engagementId!==id ||
+         typeof row.version!=='string' ||
+         !row.version ||
+         !Array.isArray(row.actions) ||
+         !Array.isArray(row.blockers)){
         throw Error('Prospect selection mismatch.');
       }
 
       this.record.set(row);
-      this.action.set(row.actions[0] ?? '');
+      this.action.set(this.options()[0] ?? '');
     } catch(error) {
       if(sequence===this.sequence){
         this.error.set(this.store.api.errorMessage(error));
@@ -240,7 +334,7 @@ export class ProgressEditor {
 
     if(!row ||
        row.engagementId!==this.engagementId() ||
-       !row.actions.includes(action) ||
+       !this.operationEligible() ||
        !this.store.dashboard()?.flexibleProgressEnabled ||
        this.busy() || this.store.loading() ||
        this.reason.trim().length<3 ||
@@ -252,6 +346,20 @@ export class ProgressEditor {
       expectedVersion:row.version,
       confirmed:true
     };
+
+    if(this.requiresResolution()){
+      try{
+        Object.assign(
+          body,
+          resolutionRequestFields(
+            row,this.resolveConfirmed()
+          )
+        );
+      }catch(error){
+        this.error.set(this.store.api.errorMessage(error));
+        return;
+      }
+    }
 
     if(action==='application-invited'){
       if(!this.delivered) return;
@@ -270,6 +378,11 @@ export class ProgressEditor {
          'Withdraw this inquiry? Its history will be retained.'
        )) return;
 
+    if(this.requiresResolution() &&
+       !window.confirm(
+         'Record this lifecycle operation and cancel the listed routine tasks?'
+       )) return;
+
     this.busy.set(true);
 
     try {
@@ -284,6 +397,7 @@ export class ProgressEditor {
         this.resetFields();
         await this.load(row.engagementId);
       }else{
+        this.resolveConfirmed.set(false);
         this.error.set(this.store.error());
       }
     } finally {

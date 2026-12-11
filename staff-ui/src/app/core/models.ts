@@ -1,3 +1,5 @@
+import type { LifecycleResolution } from './lifecycle-resolution-policy';
+
 export interface Contact {
   name: string;
   email?: string;
@@ -333,10 +335,12 @@ export interface Offering {
   version: unknown;
 }
 
-export interface ArchiveInspection {
+export interface ArchiveInspection extends LifecycleResolution {
   engagementId: string;
   stage: string;
   canArchive: boolean;
+  canArchiveWithResolution?: boolean;
+  resolutionBlockers?: string[];
   blockers: string[];
   version: unknown;
 }
