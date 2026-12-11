@@ -4,6 +4,11 @@ const crypto = require("crypto");
 
 const {StoreConflict} = require("./storage");
 
+const {
+  equivalentPhone,
+  preparePhoneOwnershipWrites
+}=require("./phoneOwnershipWrites");
+
 const {identityId} =
   require("./contactIdentityRegistry");
 
@@ -59,7 +64,11 @@ async function prepare(crm, data, actor) {
 
     for (const type of ["email", "phone"]) {
       if (contact[type] &&
-          existing[type] !== contact[type]) {
+          existing[type] !== contact[type] &&
+          !(type==="phone" &&
+            equivalentPhone(
+              existing[type],contact[type]
+            ))) {
         throw fail();
       }
     }
@@ -137,9 +146,26 @@ async function prepare(crm, data, actor) {
       };
 
   const writes = [];
+  const identityGuards=[];
 
   for (const type of ["email", "phone"]) {
     if (!contact[type]) continue;
+
+    if(type==="phone"){
+
+      const plan=await preparePhoneOwnershipWrites({
+        crm,
+        contactId,
+        phone:contact[type],
+        actor,
+        timestamp:now
+      });
+
+      writes.push(...plan.writes);
+      identityGuards.push(...plan.guards);
+
+      continue;
+    }
 
     const id = identityId(crm.scope, {
       type,
@@ -265,6 +291,10 @@ async function prepare(crm, data, actor) {
         at: now
       }
     });
+  }
+
+  if(writes.length){
+    writes.push(...identityGuards);
   }
 
   return writes;

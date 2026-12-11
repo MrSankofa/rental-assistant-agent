@@ -4,6 +4,10 @@ const crypto = require("crypto");
 const {resolveIdentity} =
   require("./contactIdentityRegistry");
 
+const {
+  equivalentPhone
+}=require("./phoneOwnershipWrites");
+
 const fail = () => Object.assign(
   new Error("Existing contact requires staff review"),
   {status: 409}
@@ -89,7 +93,11 @@ async function resolvePublicContactId(crm, contact) {
     for (const type of ["email", "phone"]) {
       if (
         contact[type] &&
-        existing[type] !== contact[type]
+        existing[type] !== contact[type] &&
+        !(type==="phone" &&
+          equivalentPhone(
+            existing[type],contact[type]
+          ))
       ) {
         throw fail();
       }

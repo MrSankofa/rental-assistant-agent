@@ -5,6 +5,11 @@ const crypto = require("crypto");
 const {StoreConflict} = require("./storage");
 
 const {
+  equivalentPhone,
+  preparePhoneOwnershipWrites
+}=require("./phoneOwnershipWrites");
+
+const {
   identityId,
   resolveIdentity
 } = require("./contactIdentityRegistry");
@@ -304,7 +309,11 @@ async function prepareIntake(crm, prospect, actor) {
 
     for (const type of ["email", "phone"]) {
       if (prospect[type] &&
-          contact[type] !== prospect[type]) {
+          contact[type] !== prospect[type] &&
+          !(type==="phone" &&
+            equivalentPhone(
+              contact[type],prospect[type]
+            ))) {
         throw fail(
           409,
           "Contact information requires explicit editing"
@@ -314,8 +323,26 @@ async function prepareIntake(crm, prospect, actor) {
   }
 
   const writes = [];
+  const identityGuards=[];
 
   for (const identity of identities) {
+
+    if(identity.type==="phone"){
+
+      const plan=await preparePhoneOwnershipWrites({
+        crm,
+        contactId,
+        phone:identity.value,
+        actor,
+        timestamp:now
+      });
+
+      writes.push(...plan.writes);
+      identityGuards.push(...plan.guards);
+
+      continue;
+    }
+
     const id = identityId(crm.scope, identity);
 
     const row = await crm.store.get(
@@ -442,6 +469,10 @@ async function prepareIntake(crm, prospect, actor) {
         at: now
       }
     });
+  }
+
+  if(writes.length){
+    writes.push(...identityGuards);
   }
 
   return {

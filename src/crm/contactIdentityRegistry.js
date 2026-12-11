@@ -92,7 +92,7 @@ function authorize(crm, actor) {
   }
 }
 
-async function resolveIdentity(crm, input) {
+async function resolveExactIdentity(crm, input) {
   const identity = normalizeIdentity(input);
   const id = identityId(crm.scope, identity);
 
@@ -240,14 +240,80 @@ async function resolveIdentity(crm, input) {
     value: currentValue
   });
 
-  if (current.value !== identity.value) {
-    throw fail(409, "Legacy identity requires review");
+  let matches=current.value===identity.value;
+
+  if(!matches && identity.type==="phone"){
+
+    const {
+      phoneIdentityRepresentations
+    }=require("./phoneIdentityRepresentations");
+
+    matches=phoneIdentityRepresentations(
+      current.value
+    ).includes(identity.value);
+  }
+
+  if(!matches){
+    throw fail(409,"Legacy identity requires review");
   }
 
   return {
     contactId,
     origin: "legacy"
   };
+}
+
+// Resolve equivalent phone representations without
+// changing existing registry or legacy contact keys.
+// A conflicting or suspended representation blocks
+// resolution even when another representation is valid.
+
+async function resolveIdentity(crm,input){
+
+  const identity=normalizeIdentity(input);
+
+  if(identity.type!=="phone"){
+    return resolveExactIdentity(crm,identity);
+  }
+
+  const {
+    phoneIdentityRepresentations
+  }=require("./phoneIdentityRepresentations");
+
+  const values=phoneIdentityRepresentations(
+    identity.value
+  );
+
+  const owners=new Map();
+
+  for(const value of values){
+
+    const result=await resolveExactIdentity(
+      crm,{
+        type:"phone",
+        value
+      }
+    );
+
+    if(!result){
+      continue;
+    }
+
+    const previous=owners.get(result.contactId);
+
+    if(!previous || result.origin==="registry"){
+      owners.set(result.contactId,result);
+    }
+  }
+
+  if(owners.size>1){
+    throw fail(
+      409,
+      "Phone identity ownership requires reconciliation"
+    );
+  }
+
+  return owners.values().next().value || null;
 }
 
 // This is an internal staff-only primitive.
