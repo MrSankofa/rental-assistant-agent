@@ -112,6 +112,50 @@ async function processBooking(crm, event) {
       const row = await crm.store.get("bookings", id);
       if (!row) throw fail(503, "Booking disappeared");
 
+      // Provider cancellation is evidence about the external
+      // appointment, not proof of the landlord's attendance outcome.
+      const resolvedAttendance=[
+        "completed","no-show"
+      ].includes(row.value.status);
+
+      if(resolvedAttendance){
+
+        if(row.value.provider!=="calendly" ||
+           row.value.providerInviteeId!==event.inviteeId){
+
+          throw fail(409,"Provider booking identity requires review");
+        }
+
+        if(row.value.providerStatus==="canceled" &&
+           row.value.providerOutcomeConflict===true){
+
+          return {status:"requires-review"};
+        }
+
+        try{
+
+          const observedAt=new Date().toISOString();
+
+          await crm.store.replace("bookings",id,{
+            ...row.value,
+            providerStatus:"canceled",
+            providerCancellationObservedAt:observedAt,
+            providerOutcomeConflict:true,
+            updatedAt:observedAt
+          },row.version);
+
+          return {status:"requires-review"};
+
+        }catch(error){
+
+          if(!(error instanceof StoreConflict))throw error;
+
+          if(attempt===3)throw error;
+
+          continue;
+        }
+      }
+
       if (row.value.status === "cancelled") break;
 
       // A competing appointment never acquired the

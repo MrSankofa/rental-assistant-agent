@@ -5,6 +5,15 @@ const crypto=require("crypto");
 const {StoreConflict}=require("./storage");
 
 const {
+  validateOutcomeRequest,
+  correctTourOutcome
+}=require("./tourOutcomeCorrection");
+
+const {
+  readDependencyRevision
+}=require("./dependencyRevision");
+
+const {
   isApprovedProperty
 }=require("./calendlyEventRegistry");
 
@@ -17,7 +26,8 @@ const ACTIONS=new Set([
   "reschedule",
   "cancel",
   "complete",
-  "no-show"
+  "no-show",
+  "correct-outcome"
 ]);
 
 const SOURCES=new Set([
@@ -138,6 +148,7 @@ async function loadProspect(crm,engagementId){
      e.domain!=="rental" ||
      !isApprovedProperty(e.targetId) ||
      e.archivedAt ||
+     e.supersededBy ||
      (e.scope && e.scope!==crm.scope) ||
      !contact ||
      contact.value.id!==e.contactId ||
@@ -148,7 +159,7 @@ async function loadProspect(crm,engagementId){
     throw fail(409,"Prospect requires staff review");
   }
 
-  return row;
+  return {...row,contact};
 }
 
 async function listTours(crm,engagementId,{actor}={}){
@@ -163,14 +174,29 @@ async function listTours(crm,engagementId,{actor}={}){
     throw fail(409,"Booking inventory requires pagination");
   }
 
+  const related=records.filter(
+    b=>b.engagementId===engagementId
+  );
+
+  const versioned=await Promise.all(
+    related.map(async b=>{
+      const current=await crm.store.get("bookings",b.id);
+      if(!current || current.value.engagementId!==engagementId){
+        throw fail(409,"Appointment inventory changed; refresh");
+      }
+      return {...current.value,version:current.version};
+    })
+  );
+
   return {
     engagementId,
     stage:row.value.stage,
     version:row.version,
-    bookings:records
+    bookings:versioned
       .filter(b=>b.engagementId===engagementId)
       .map(b=>({
         id:b.id,
+        version:b.version,
         provider:b.provider,
         source:b.source || b.provider,
         propertyId:b.propertyId,
@@ -208,7 +234,8 @@ async function manageManualTour(
   const allowed=new Set([
     "action","confirmed","expectedVersion",
     "requestId","bookingId","startsAt",
-    "endsAt","source"
+    "endsAt","source","outcome",
+    "reason","expectedBookingVersion"
   ]);
 
   if(Object.keys(input).some(key=>!allowed.has(key))){
@@ -220,6 +247,17 @@ async function manageManualTour(
     throw fail(400,"Invalid operation time");
   }
 
+  const correction=input.action==="correct-outcome";
+
+  if(correction){
+    validateOutcomeRequest(input);
+  }
+
+  const coordinationOptions=crm.store.dependencyCoordination
+    ?{expectedDependencyRevision:
+      await readDependencyRevision(crm.store)}
+    :{};
+
   const operationId="mt_"+crypto.createHash("sha256")
     .update(crm.scope+"|"+engagementId+"|"+input.requestId)
     .digest("hex").slice(0,40);
@@ -229,7 +267,13 @@ async function manageManualTour(
       input.action,input.bookingId || null,
       input.startsAt || null,input.endsAt || null,
       input.source || null,input.expectedVersion,
-      actor
+      actor,
+      ...(correction || input.expectedBookingVersion!==undefined
+        ?[
+          input.outcome || null,
+          input.reason || null,
+          input.expectedBookingVersion || null
+        ]:[])
     ]))
     .digest("hex");
 
@@ -328,8 +372,14 @@ async function manageManualTour(
 
   }else{
 
-    if(!/^mb_[a-f0-9]{32}$/.test(input.bookingId || "")){
-      throw fail(409,"Only manual bookings can be modified here");
+    const manualId=/^mb_[a-f0-9]{32}$/
+      .test(input.bookingId || "");
+
+    const providerId=/^b_[a-f0-9]{40}$/
+      .test(input.bookingId || "");
+
+    if(!manualId && !providerId){
+      throw fail(409,"Valid appointment reference required");
     }
 
     const current=await crm.store.get(
@@ -337,17 +387,84 @@ async function manageManualTour(
     );
 
     if(!current ||
-       current.value.provider!=="manual" ||
+       current.value.id!==input.bookingId ||
+       current.value.provider!==
+         (manualId?"manual":"calendly") ||
        current.value.engagementId!==engagementId ||
        current.value.propertyId!==engagement.targetId ||
-       current.value.status!=="scheduled" ||
-       current.value.crmSyncStatus!=="completed" ||
-       engagement.stage!=="TOUR_SCHEDULED" ||
-       active.length!==1 ||
-       active[0].id!==input.bookingId ||
-       (engagement.activeTourBookingId &&
-        engagement.activeTourBookingId!==input.bookingId)){
+       current.value.crmSyncStatus!=="completed"){
+
       throw fail(409,"Appointment requires staff review");
+    }
+
+    if(providerId){
+
+      const {bookingId}=require("./calendlyBookings");
+
+      if(
+        typeof current.value.providerInviteeId!=="string" ||
+        !/^https:\/\/api\.calendly\.com\/scheduled_events\/[a-zA-Z0-9-]+\/invitees\/[a-zA-Z0-9-]+$/
+          .test(current.value.providerInviteeId) ||
+        bookingId(current.value.providerInviteeId)!==input.bookingId ||
+        !["complete","no-show","correct-outcome"]
+          .includes(input.action)
+      ){
+
+        throw fail(409,"Use Calendly to manage provider appointments");
+      }
+
+      validateOutcomeRequest(input);
+    }
+
+    if(correction || providerId){
+
+      if(current.version!==input.expectedBookingVersion){
+
+        throw fail(409,"Appointment changed; refresh and retry");
+      }
+
+      if(engagement.application ||
+         engagement.handoff ||
+         engagement.parallelMoveIn){
+
+        throw fail(409,"Subsequent rental activity requires review");
+      }
+
+      for(const collection of [
+        "lease-owner-drafts",
+        "lease-owner-draft-approvals"
+      ]){
+
+        const dependencies=await crm.store.list(collection,1001);
+
+        if(dependencies.length>1000 ||
+           dependencies.some(record=>
+             record.engagementId===engagementId
+           )){
+
+          throw fail(409,"Leasing dependencies require review");
+        }
+      }
+    }
+
+    if(!correction &&
+       (
+         current.value.status!=="scheduled" ||
+         engagement.stage!=="TOUR_SCHEDULED" ||
+         active.length!==1 ||
+         active[0].id!==input.bookingId ||
+         (engagement.activeTourBookingId &&
+          engagement.activeTourBookingId!==input.bookingId)
+       )){
+
+      throw fail(409,"Appointment requires staff review");
+    }
+
+    if(providerId &&
+       !correction &&
+       engagement.activeTourBookingId!==input.bookingId){
+
+      throw fail(409,"Provider appointment ownership requires review");
     }
 
     previousBooking=current.value;
@@ -358,7 +475,17 @@ async function manageManualTour(
       updatedBy:actor
     };
 
-    if(input.action==="reschedule"){
+    if(correction){
+      const outcome=correctTourOutcome({
+        engagement,booking,records,input,now
+      });
+
+      booking.status=outcome.status;
+      booking.outcomeRecordedAt=timestamp;
+      booking.outcomeRecordedBy=actor;
+      booking.outcomeCorrectionReason=input.reason.trim();
+      nextStage=outcome.stage;
+    }else if(input.action==="reschedule"){
       Object.assign(
         booking,validateTime(input,now)
       );
@@ -391,6 +518,39 @@ async function manageManualTour(
     };
   }
 
+  const terminalOutcome=[
+    "completed","cancelled","no-show"
+  ].includes(booking.status);
+
+  if(correction || booking.provider==="calendly"){
+    const tasks=await crm.store.list("tasks",1001);
+
+    if(tasks.length>1000 || tasks.some(task=>
+      task.engagementId===engagementId &&
+      (
+        ["reserved","uncertain","delivery-uncertain","sending","in-flight"]
+          .includes(task.deliveryStatus) ||
+        ["reserved","sending","in-flight"]
+          .includes(task.status)
+      )
+    )){
+      throw fail(409,"Resolve outstanding delivery before recording tour outcome");
+    }
+  }
+
+  if(terminalOutcome){
+    booking.landlordOutcome={
+      status:booking.status,
+      recordedAt:timestamp,
+      recordedBy:actor,
+      ...(typeof input.reason==="string"
+        ?{reason:input.reason.trim()}:{}),
+      corrected:correction
+    };
+  }
+
+  bookingWrite.value=booking;
+
   const result={
     bookingId:booking.id,
     engagementId,
@@ -398,7 +558,7 @@ async function manageManualTour(
     status:booking.status,
     startsAt:booking.startsAt,
     endsAt:booking.endsAt,
-    provider:"manual",
+    provider:booking.provider,
     deliveryEnabled:false
   };
 
@@ -414,7 +574,10 @@ async function manageManualTour(
     details:{
       bookingId:booking.id,
       previousStage:engagement.stage,
-      nextStage
+      nextStage,
+      ...(correction || booking.provider==="calendly"
+        ?{reason:input.reason.trim()}:{}),
+      provider:booking.provider
     },
     actor,
     engagementId,
@@ -438,6 +601,13 @@ async function manageManualTour(
   };
 
   const writes=[
+    ...(correction || booking.provider==="calendly"
+      ?[{
+        operation:"assertVersion",
+        collection:"contacts",
+        id:engagement.contactId,
+        expectedVersion:row.contact.version
+      }]:[]),
     bookingWrite,
     {
       operation:"replace",
@@ -447,6 +617,13 @@ async function manageManualTour(
       value:{
         ...engagement,
         stage:nextStage,
+        currentTourOutcome:terminalOutcome
+          ?{
+            bookingId:booking.id,
+            status:booking.status,
+            recordedAt:timestamp,
+            recordedBy:actor
+          }:null,
         activeTourBookingId:
           booking.status==="scheduled"
             ?booking.id:null,
@@ -458,8 +635,14 @@ async function manageManualTour(
               actor,
               from:engagement.stage,
               stage:nextStage,
-              evidence:"Staff-confirmed manual tour "+
-                input.action+"; booking "+booking.id
+              evidence:correction
+                ?input.reason.trim()
+                :"Staff-confirmed "+booking.provider+" tour "+
+                  input.action+"; booking "+booking.id,
+              ...(correction?{
+                operation:"tour-outcome-correction",
+                bookingId:booking.id
+              }:{})
             }]
             :[])
         ],
@@ -498,7 +681,9 @@ async function manageManualTour(
   ];
 
   try{
-    await crm.store.commit(writes);
+    await crm.store.commit(
+      writes,coordinationOptions
+    );
   }catch(error){
     if(error instanceof StoreConflict){
       const replay=await crm.store.get(

@@ -242,6 +242,18 @@ async function recoverVerifiedBooking(
     return review("booking-context-unavailable");
   }
 
+  if(
+    ["completed","no-show"].includes(
+      initial.b.value.status
+    ) ||
+    initial.b.value.landlordOutcome
+  ){
+
+    return initial.b.value.providerOutcomeConflict
+      ?review("provider-landlord-outcome-conflict")
+      :unchanged("landlord-outcome-preserved");
+  }
+
   const assessment=await eligible(
     crm,initial,now
   );
