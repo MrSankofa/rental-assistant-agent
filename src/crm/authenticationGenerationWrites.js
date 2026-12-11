@@ -89,7 +89,7 @@ async function prepareAuthenticationWrites(
   for(const write of writes){
 
     if(write.collection!=="contacts" ||
-       write.operation==="assertAbsent"){
+       !["create","replace","delete"].includes(write.operation)){
 
       continue;
     }

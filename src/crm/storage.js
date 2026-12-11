@@ -5,6 +5,7 @@ const {
   COLLECTION:revisionCollection,
   ID:revisionId,
   touchesProtectedDependencies,
+  readDependencyRevision,
   prepareCoordinatedWrites
 }=require("./dependencyRevision");
 
@@ -86,6 +87,63 @@ function validateCommit(writes) {
   });
 }
 
+const MAX_DEPENDENCY_COMMIT_ATTEMPTS=3;
+
+async function commitWithDependencyRetry(
+  store,writes,options,attemptCommit
+){
+  const validated=validateCommit(writes);
+
+  const eligible=
+    store.dependencyCoordination===true &&
+    Reflect.ownKeys(options).length===0 &&
+    touchesProtectedDependencies(validated);
+
+  for(let attempt=1; ; attempt++){
+    let rejectedRevisionWrite=null;
+
+    try{
+      return await attemptCommit(
+        validated,
+        options,
+        operations=>{
+          rejectedRevisionWrite=operations.find(write=>
+            write.collection===revisionCollection &&
+            write.id===revisionId
+          ) || null;
+        }
+      );
+    }catch(error){
+      if(!eligible ||
+         !(error instanceof StoreConflict) ||
+         !rejectedRevisionWrite ||
+         attempt>=MAX_DEPENDENCY_COMMIT_ATTEMPTS){
+        throw error;
+      }
+
+      // Retry only after a definitive atomic rejection
+      // and observed dependency revision movement.
+      const current=await readDependencyRevision(store);
+
+      const revisionChanged=
+        rejectedRevisionWrite.operation==="create"
+          ?current!==null
+          :current!==null &&
+           current.version!==rejectedRevisionWrite.expectedVersion;
+
+      if(!revisionChanged){
+        throw error;
+      }
+
+      // Never update application-supplied versions or
+      // absence assertions. Reprepare only storage guards.
+      await new Promise(resolve=>
+        setTimeout(resolve,10*attempt)
+      );
+    }
+  }
+}
+
 // Only for unit tests and local demonstrations. Never use in production.
 class MemoryStore {
   constructor({dependencyCoordination=false,
@@ -156,7 +214,14 @@ class MemoryStore {
   }
 
   async commit(writes,options={}) {
-    const validated=validateCommit(writes);
+    return commitWithDependencyRetry(
+      this,writes,options,
+      (validated,settings,markRejected)=>
+        this.commitOnce(validated,settings,markRejected)
+    );
+  }
+
+  async commitOnce(validated,options,markRejected) {
     const authenticationWrites=await prepareAuthenticationWrites(
       this,validated,StoreConflict
     );
@@ -177,12 +242,22 @@ class MemoryStore {
       if (["create","assertAbsent"].includes(
         write.operation
       ) && current) {
+        if(write.collection===revisionCollection &&
+           write.id===revisionId){
+          markRejected(operations);
+        }
+
         throw new StoreConflict();
       }
 
       if (["replace","delete","assertVersion"].includes(write.operation) &&
           (!current ||
            String(current.version) !== write.expectedVersion)) {
+        if(write.collection===revisionCollection &&
+           write.id===revisionId){
+          markRejected(operations);
+        }
+
         throw new StoreConflict();
       }
 
@@ -376,7 +451,14 @@ class FirestoreStore {
   }
 
   async commit(writes,options={}) {
-    const validated=validateCommit(writes);
+    return commitWithDependencyRetry(
+      this,writes,options,
+      (validated,settings,markRejected)=>
+        this.commitOnce(validated,settings,markRejected)
+    );
+  }
+
+  async commitOnce(validated,options,markRejected) {
     const authenticationWrites=await prepareAuthenticationWrites(
       this,validated,StoreConflict
     );
@@ -435,9 +517,19 @@ class FirestoreStore {
       this.base.split("/documents/scopes/")[0] +
       "/documents:commit";
 
-    const result = await this.request(
-      "POST", endpoint, {writes: encoded}
-    );
+    let result;
+
+    try{
+      result=await this.request(
+        "POST",endpoint,{writes:encoded}
+      );
+    }catch(error){
+      if(error instanceof StoreConflict){
+        markRejected(operations);
+      }
+
+      throw error;
+    }
 
     if (result.missing) {
       throw new StoreConflict();

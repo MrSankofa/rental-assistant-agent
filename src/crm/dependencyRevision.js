@@ -23,7 +23,7 @@ function touchesProtectedDependencies(writes){
     PROTECTED_COLLECTIONS.has(
       write.collection
     ) &&
-    write.operation!=="assertAbsent"
+    ["create","replace","delete"].includes(write.operation)
   );
 }
 
