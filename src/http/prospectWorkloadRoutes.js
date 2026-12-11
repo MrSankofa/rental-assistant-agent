@@ -6,6 +6,12 @@ const {
   returnDeferredProspect
 }=require("../crm/contactResolution");
 
+const {
+  inspectFlexibleDisposition,
+  deferProspect,
+  returnFlexibleProspect
+}=require("../crm/flexibleWorkload");
+
 const fail=(status,message)=>
   Object.assign(Error(message),{status});
 
@@ -16,7 +22,7 @@ function workloadActionsEnabled(env){
 
 function matchWorkloadPath(pathname){
   const match=pathname.match(
-    /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/(contact-resolution|return-deferred)$/
+    /^\/api\/staff\/prospects\/by-engagement\/(e_[a-f0-9]{40})\/(contact-resolution|return-deferred|workload|workload-return)$/
   );
 
   return match
@@ -66,6 +72,30 @@ async function executeWorkloadAction({
   if(path.operation==="return-deferred" &&
      method==="POST"){
     return returnDeferredProspect(
+      crm,id,await readBody(),{actor}
+    );
+  }
+
+  if(path.operation==="workload" &&
+     method==="GET"){
+
+    return inspectFlexibleDisposition(
+      crm,id,{actor}
+    );
+  }
+
+  if(path.operation==="workload" &&
+     method==="POST"){
+
+    return deferProspect(
+      crm,id,await readBody(),{actor}
+    );
+  }
+
+  if(path.operation==="workload-return" &&
+     method==="POST"){
+
+    return returnFlexibleProspect(
       crm,id,await readBody(),{actor}
     );
   }

@@ -514,6 +514,7 @@ async function handleOwnerProspectRoute({
       engagementWriting || deleteWriting ||
       combinedWriting || planningWriting ||
       progressWriting ||
+      workloadWriting || identityWriting ||
       appointmentActionWriting) {
     if (!env.PUBLIC_ORIGIN ||
         req.headers.origin !== env.PUBLIC_ORIGIN ||
@@ -1009,7 +1010,7 @@ async function handleOwnerProspectRoute({
       await loadContact(crm,contactId,live)
     );
   } catch (error) {
-    const status = [400,403,404,409,413]
+    const status = [400,403,404,405,409,413,415]
       .includes(error.status)
       ? error.status
       : 500;

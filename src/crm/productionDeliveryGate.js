@@ -4,7 +4,7 @@ const {
   identitySuspended
 }=require("./contactIdentitySuspension");
 const {
-  isContactDeferred
+  isDeferred
 }=require("./prospectWorkloadPolicy");
 const {routeFollowup} = require("./autonomyPolicy");
 
@@ -33,7 +33,12 @@ function authorizeProductionEmail({env={},task,engagement,contact,now=new Date()
    if (engagement.archivedAt || contact.archivedAt)
      return deny("archived-prospect");
 
-  if(isContactDeferred(engagement,new Date(now))){
+  const at=new Date(now).getTime();
+   if(!Number.isFinite(at)){
+     return deny("due-time-invalid");
+   }
+
+   if(isDeferred(engagement,new Date(at))){
     return deny("deferred-prospect");
   }
   if (!/^fu_[0-9a-f]{40}$/.test(task.id||"") ||
@@ -48,8 +53,8 @@ function authorizeProductionEmail({env={},task,engagement,contact,now=new Date()
       task.engagementUpdatedAt!==engagement.updatedAt ||
       engagement.contactId!==contact.id)
     return deny("task-not-eligible");
-  const at=new Date(now).getTime(),due=Date.parse(task.dueAt);
-  if (!Number.isFinite(at) || !Number.isFinite(due) ||
+  const due=Date.parse(task.dueAt);
+  if (!Number.isFinite(due) ||
       due>at || at-due>48*60*60*1000)
     return deny("due-time-invalid");
   if (task.channel!=="email" ||

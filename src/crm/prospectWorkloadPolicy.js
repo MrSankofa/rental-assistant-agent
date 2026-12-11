@@ -137,6 +137,23 @@ function isContactDeferred(prospect,now=new Date()){
     isDeferred(prospect,now);
 }
 
+
+function isDashboardDeferred(prospect,now=new Date()){
+  return Boolean(
+    prospect &&
+    prospect.domain==="rental" &&
+    !prospect.supersededBy &&
+    [
+      "CONTACT_CAPTURED",
+      "TOUR_OFFERED",
+      "TOUR_COMPLETED",
+      "TOUR_CANCELLED",
+      "NO_SHOW"
+    ].includes(prospect.stage) &&
+    isDeferred(prospect,now)
+  );
+}
+
 function protectedDeferredTask(task){
   const safeDelivery=[
     "not-sent","cancelled","disabled",
@@ -152,7 +169,8 @@ function protectedDeferredTask(task){
     return false;
   }
 
-  return !isRoutineContactTask(task) ||
+  return task.approved===true ||
+    !isRoutineContactTask(task) ||
     !["pending-approval",
       "ready-for-automatic-delivery"].includes(task.status);
 }
@@ -161,6 +179,7 @@ module.exports={
   isRoutineContactTask,
   isContactDeferred,
   protectedDeferredTask,
+  isDashboardDeferred,
   workloadState,
   isDeferred,
   validateContactResolution,

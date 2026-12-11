@@ -1,6 +1,6 @@
 "use strict";
 const {
-  isContactDeferred,
+  isDashboardDeferred,
   protectedDeferredTask
 }=require("./prospectWorkloadPolicy");
 const { summarizePipeline } = require("./staffInsights");
@@ -59,7 +59,7 @@ function summarizeDashboard(contacts, engagements, tasks, {deliveryMode="disable
 
   const deferredIds=new Set(
     engagements.filter(e=>
-      isContactDeferred(e,now) &&
+      isDashboardDeferred(e,now) &&
       !e.activeTourBookingId &&
       !e.application &&
       !e.handoff &&

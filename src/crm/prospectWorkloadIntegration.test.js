@@ -310,3 +310,194 @@ test("archive and restore clear the previous deferral",async()=>{
       .toBeNull();
   }
 });
+
+describe("Generalized deferred workload presentation",()=>{
+
+  test.each([
+    "CONTACT_CAPTURED",
+    "TOUR_OFFERED",
+    "TOUR_COMPLETED",
+    "TOUR_CANCELLED",
+    "NO_SHOW"
+  ])("separates deferred %s inquiry from active pipeline",stage=>{
+
+    const dashboard=summarizeDashboard(
+      [contact],
+      [{...prospect,stage}],
+      [],
+      {now}
+    );
+
+    expect(dashboard.pipeline)
+      .toHaveLength(0);
+
+    expect(dashboard.deferredProspects)
+      .toHaveLength(1);
+
+    expect(dashboard.deferredProspects[0])
+      .toMatchObject({
+        id:prospect.id,
+        stage,
+        deferredUntil:due.toISOString()
+      });
+  });
+
+  test.each([
+    "TOUR_OFFERED",
+    "TOUR_COMPLETED",
+    "TOUR_CANCELLED",
+    "NO_SHOW"
+  ])("returns %s inquiry automatically when due",stage=>{
+
+    const dashboard=summarizeDashboard(
+      [contact],
+      [{...prospect,stage}],
+      [],
+      {now:due}
+    );
+
+    expect(dashboard.pipeline)
+      .toHaveLength(1);
+
+    expect(dashboard.deferredProspects)
+      .toHaveLength(0);
+  });
+
+  test("active appointment takes precedence over deferral",()=>{
+
+    const dashboard=summarizeDashboard(
+      [contact],
+      [{
+        ...prospect,
+        stage:"TOUR_OFFERED",
+        activeTourBookingId:
+          "b_"+"a".repeat(40)
+      }],
+      [],
+      {now}
+    );
+
+    expect(dashboard.pipeline)
+      .toHaveLength(1);
+
+    expect(dashboard.deferredProspects)
+      .toHaveLength(0);
+  });
+
+  test("approved work remains visible despite deferral",()=>{
+
+    const dashboard=summarizeDashboard(
+      [contact],
+      [{
+        ...prospect,
+        stage:"TOUR_OFFERED"
+      }],
+      [{
+        ...task,
+        approved:true
+      }],
+      {now}
+    );
+
+    expect(dashboard.pipeline)
+      .toHaveLength(1);
+
+    expect(dashboard.tasks)
+      .toHaveLength(1);
+  });
+
+  test("uncertain delivery remains visible for a deferred completed tour",()=>{
+
+    const dashboard=summarizeDashboard(
+      [contact],
+      [{
+        ...prospect,
+        stage:"TOUR_COMPLETED"
+      }],
+      [{
+        ...task,
+        status:"completed",
+        delivery:{status:"uncertain"}
+      }],
+      {now}
+    );
+
+    expect(dashboard.pipeline)
+      .toHaveLength(1);
+
+    expect(dashboard.tasks)
+      .toHaveLength(1);
+  });
+
+  test("application progression takes precedence over stale deferral",()=>{
+
+    const dashboard=summarizeDashboard(
+      [contact],
+      [{
+        ...prospect,
+        stage:"APPLICATION_INVITED"
+      }],
+      [],
+      {now}
+    );
+
+    expect(dashboard.pipeline)
+      .toHaveLength(1);
+
+    expect(dashboard.deferredProspects)
+      .toHaveLength(0);
+  });
+
+  test.each([
+    "TOUR_OFFERED",
+    "TOUR_COMPLETED",
+    "TOUR_CANCELLED",
+    "NO_SHOW"
+  ])("production delivery refuses deferred %s inquiry",stage=>{
+
+    expect(authorizeProductionEmail({
+      env:RELEASE,
+      task:{},
+      engagement:{
+        ...prospect,
+        stage
+      },
+      contact,
+      now
+    })).toEqual({
+      allowed:false,
+      reason:"deferred-prospect"
+    });
+  });
+
+});
+
+describe("Generalized workload delivery clock safety",()=>{
+
+  test.each([
+    "CONTACT_CAPTURED",
+    "TOUR_OFFERED",
+    "TOUR_COMPLETED",
+    "TOUR_CANCELLED",
+    "NO_SHOW"
+  ])(
+    "invalid clock fails closed for %s without throwing",
+    stage=>{
+
+      expect(authorizeProductionEmail({
+        env:RELEASE,
+        task:{},
+        engagement:{
+          ...prospect,
+          stage
+        },
+        contact,
+        now:new Date("invalid-clock")
+      })).toEqual({
+        allowed:false,
+        reason:"due-time-invalid"
+      });
+    }
+  );
+
+});
