@@ -109,6 +109,21 @@ import { StatusChip } from '../../shared/status-chip';
           <crm-status [stage]="p.stage"/>
 
           @if (store.dashboard()?.workloadActionsEnabled &&
+               (mode() === 'deferred' ||
+                ['CONTACT_CAPTURED', 'TOUR_OFFERED',
+                 'TOUR_COMPLETED', 'TOUR_CANCELLED', 'NO_SHOW']
+                 .includes(p.stage))) {
+            <button type="button"
+                    class="primary"
+                    (click)="actions.open('workload',p.id)">
+              {{ mode() === 'deferred'
+                ? 'Return now or change return date'
+                : 'Manage workload' }}
+            </button>
+          }
+
+          @if (store.dashboard()?.workloadActionsEnabled &&
+               mode() !== 'deferred' &&
                p.stage === 'CONTACT_CAPTURED') {
             <button type="button"
                     class="primary"

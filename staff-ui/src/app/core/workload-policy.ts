@@ -89,3 +89,125 @@ export function hasDueDeferral(
     return Number.isFinite(value) && value <= now;
   });
 }
+
+export interface WorkloadRestriction {
+  code: string;
+  message: string;
+  resolutionAction: string;
+  taskIds?: string[];
+}
+
+export interface FlexibleWorkloadInspection
+  extends ContactResolutionInspection {
+
+  state: 'active' | 'deferred' | 'archived';
+  canDefer: boolean;
+  canReturn: boolean;
+  restrictions: WorkloadRestriction[];
+}
+
+export type FlexibleWorkloadOperation =
+  'defer' | 'return';
+
+export function supportsFlexibleWorkload(
+  stage: string
+): boolean {
+
+  return [
+    'CONTACT_CAPTURED',
+    'TOUR_OFFERED',
+    'TOUR_COMPLETED',
+    'TOUR_CANCELLED',
+    'NO_SHOW'
+  ].includes(stage);
+}
+
+export function flexibleWorkloadOperations(
+  record: FlexibleWorkloadInspection | null
+): FlexibleWorkloadOperation[] {
+
+  if(!record ||
+     !['active','deferred'].includes(record.state)){
+
+    return [];
+  }
+
+  const result: FlexibleWorkloadOperation[]=[];
+
+  if(record.canDefer===true &&
+     supportsFlexibleWorkload(record.stage)){
+
+    result.push('defer');
+  }
+
+  if(record.canReturn===true &&
+     record.state==='deferred'){
+
+    result.push('return');
+  }
+
+  return result;
+}
+
+export function flexibleWorkloadRequest(
+  record: FlexibleWorkloadInspection,
+  operation: FlexibleWorkloadOperation,
+  reason: string,
+  confirmed: boolean,
+  date: string,
+  time: string,
+  now: Date = new Date()
+): Record<string,unknown> {
+
+  if(!confirmed ||
+     typeof record.version !== 'string' ||
+     !record.version ||
+     reason.trim().length < 3 ||
+     reason.length > 300 ||
+     !Array.isArray(record.tasks) ||
+     !flexibleWorkloadOperations(record)
+       .includes(operation)){
+
+    throw Error(
+      'Confirmed and eligible workload operation required.'
+    );
+  }
+
+  const common={
+    expectedVersion:record.version,
+    confirmed:true,
+    reason:reason.trim()
+  };
+
+  if(operation==='return'){
+
+    return common;
+  }
+
+  if(record.tasks.length>90 ||
+     record.tasks.some(task=>
+       !task.resolvable ||
+       typeof task.id!=='string' ||
+       !task.id ||
+       typeof task.version!=='string' ||
+       !task.version
+     ) ||
+     new Set(record.tasks.map(task=>task.id))
+       .size!==record.tasks.length){
+
+    throw Error(
+      'Review outstanding task restrictions.'
+    );
+  }
+
+  return {
+    ...common,
+    deferredUntil:deferredReturnTime(
+      date,time,now
+    ),
+    tasks:record.tasks.map(task=>({
+      id:task.id,
+      expectedVersion:task.version
+    }))
+  };
+}

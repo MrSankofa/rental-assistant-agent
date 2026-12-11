@@ -15,6 +15,16 @@
 
 
 @if (store.dashboard()?.workloadActionsEnabled &&
+     ['CONTACT_CAPTURED', 'TOUR_OFFERED',
+      'TOUR_COMPLETED', 'TOUR_CANCELLED', 'NO_SHOW']
+      .includes(prospect().stage)) {
+  <button type="button"
+          (click)="actions.open('workload',prospect().id)">
+    Manage workload
+  </button>
+}
+
+@if (store.dashboard()?.workloadActionsEnabled &&
      prospect().stage === 'CONTACT_CAPTURED') {
   <button type="button"
           class="primary"

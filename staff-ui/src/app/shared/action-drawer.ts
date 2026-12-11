@@ -59,6 +59,11 @@ import { MessageEditor } from '../features/messages/message-editor';
             <crm-contact-identity-editor
               [engagementId]="request.engagementId"/>
           }
+          @case ('workload') {
+            <crm-contact-resolution-editor
+              [engagementId]="request.engagementId"
+              [flexible]="true"/>
+          }
           @case ('contact-resolution') {
             <crm-contact-resolution-editor
               [engagementId]="request.engagementId"/>
@@ -174,6 +179,7 @@ export class ActionDrawer {
     return ({
       'contact-identities': 'Manage contact identities',
       'contact-resolution': 'Resolve contact work',
+      workload: 'Manage prospect workload',
       planning: 'Edit move-in and milestone planning',
       milestone: 'Record rental milestone',
       tour: 'Schedule or update tour',

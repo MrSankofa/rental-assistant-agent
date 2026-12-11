@@ -15,6 +15,10 @@ import { formatDetroitTime } from '../../core/appointment-time';
 
 import {
   ContactResolutionInspection,
+  FlexibleWorkloadInspection,
+  FlexibleWorkloadOperation,
+  flexibleWorkloadOperations,
+  flexibleWorkloadRequest,
   eligibleContactResolution,
   contactDisposition,
   presetReturnDate,
@@ -36,7 +40,7 @@ import {
 
     @if (state(); as record) {
       <div class="record-summary">
-        <strong>Contact captured</strong>
+        <strong>{{ record.stage.replaceAll('_', ' ') }}</strong>
         <small>Rental history will be retained.</small>
       </div>
 
@@ -68,12 +72,16 @@ import {
         </article>
       } @empty {
         <p class="muted">
-          No generated task is required to record
-          your contact attempt.
+          @if (flexible()) {
+            No outstanding tasks require resolution.
+          } @else {
+            No generated task is required to record
+            your contact attempt.
+          }
         </p>
       }
 
-      @if (!eligible() && !deferred()) {
+      @if (!flexible() && !eligible() && !deferred()) {
         <p class="warning">
           Protected work must be reconciled before
           completing this disposition.
@@ -83,7 +91,43 @@ import {
 
       <div class="inspector-form">
 
-        @if (!deferred()) {
+        @if (flexibleRecord(); as inspection) {
+          @for (restriction of inspection.restrictions; track restriction.code) {
+            <p class="warning">{{ restriction.message }}</p>
+          }
+
+          @if (operations().length) {
+            <label>Workload action
+              <select [ngModel]="operation()"
+                      (ngModelChange)="setOperation($event)">
+                @for (option of operations(); track option) {
+                  <option [value]="option">
+                    {{ option === 'return'
+                      ? 'Return now'
+                      : deferred()
+                        ? 'Change return date'
+                        : 'Defer prospect' }}
+                  </option>
+                }
+              </select>
+            </label>
+          } @else {
+            <p class="warning">
+              No eligible workload operation.
+              Review the protected records before proceeding.
+            </p>
+          }
+
+          @if (operation() === 'defer' && operations().includes('defer')) {
+            <p class="muted">
+              Eligible unsent routine tasks will be cancelled.
+              This does not record a contact attempt.
+              Your rental milestone remains unchanged.
+            </p>
+          }
+        }
+
+        @if (!flexible() && !deferred()) {
           <label>Contact task outcome
             <select [ngModel]="action()"
                     (ngModelChange)="setAction($event)">
@@ -106,7 +150,12 @@ import {
             </label>
           }
 
-          @if (effectiveDisposition() === 'defer') {
+        }
+
+        @if (flexible()
+              ? operation() === 'defer' && operations().includes('defer')
+              : !deferred()) {
+          @if (flexible() || effectiveDisposition() === 'defer') {
             <label>Return to active workload
               <select [ngModel]="period()"
                       (ngModelChange)="setPeriod($event)">
@@ -145,7 +194,7 @@ import {
           }
         }
 
-        <label>Reason or contact notes
+        <label>{{ flexible() ? 'Workload reason' : 'Reason or contact notes' }}
           <textarea maxlength="300"
                     [ngModel]="reason()"
                     (ngModelChange)="reason.set($event);
@@ -169,7 +218,7 @@ import {
 
         <button type="button"
                 [disabled]="loading() || store.loading()"
-                (click)="load(engagementId())">
+                (click)="refresh()">
           Refresh outstanding work
         </button>
 
@@ -183,6 +232,29 @@ export class ContactResolutionEditor {
   readonly actions = inject(WorkspaceActions);
 
   readonly engagementId = input.required<string>();
+
+  readonly flexible = input(false);
+
+  readonly operation =
+    signal<FlexibleWorkloadOperation>('defer');
+
+  readonly flexibleRecord = computed(() =>
+    this.flexible()
+      ? this.state() as FlexibleWorkloadInspection | null
+      : null
+  );
+
+  readonly operations = computed(() =>
+    flexibleWorkloadOperations(this.flexibleRecord())
+  );
+
+  setOperation(value: FlexibleWorkloadOperation): void {
+    if(!this.operations().includes(value) ||
+       this.loading() || this.store.loading()) return;
+
+    this.operation.set(value);
+    this.confirmed.set(false);
+  }
 
   readonly state =
     signal<ContactResolutionInspection | null>(null);
@@ -224,7 +296,8 @@ export class ContactResolutionEditor {
   constructor() {
     effect(() => {
       const id = this.engagementId();
-      void this.load(id);
+      const flexible = this.flexible();
+      void this.load(id, flexible);
     });
   }
 
@@ -261,10 +334,20 @@ export class ContactResolutionEditor {
       !this.loading() &&
       !this.store.loading() &&
       this.store.dashboard()?.workloadActionsEnabled === true &&
-      (this.deferred() || this.eligible());
+      (this.flexible()
+        ? this.operations().includes(this.operation())
+        : (this.deferred() || this.eligible()));
   }
 
   submitLabel(): string {
+    if(this.flexible()){
+      return this.operation()==='return'
+        ? 'Return now'
+        : this.deferred()
+          ? 'Save return date'
+          : 'Defer prospect';
+    }
+
     if (this.deferred()) return 'Return now';
 
     if (this.action() === 'cancel') {
@@ -276,7 +359,19 @@ export class ContactResolutionEditor {
       : 'Complete task and archive';
   }
 
-  async load(id: string): Promise<void> {
+  async refresh(): Promise<void> {
+    if(this.loading() || this.store.loading()) return;
+
+    if(this.hasUnsavedChanges() &&
+       !window.confirm('Discard unsaved workload changes?')) return;
+
+    await this.load(this.engagementId(),this.flexible());
+  }
+
+  async load(
+    id: string,
+    flexible = this.flexible()
+  ): Promise<void> {
     const sequence = ++this.sequence;
 
     this.loading.set(true);
@@ -293,13 +388,36 @@ export class ContactResolutionEditor {
       const result = await this.store.api
         .get<ContactResolutionInspection>(
           this.store.api.prospectUrl(id) +
-          '/contact-resolution'
+          (flexible ? '/workload' : '/contact-resolution')
         );
 
       if (sequence !== this.sequence) return;
 
-      if (result.engagementId !== id) {
+      if (result.engagementId !== id ||
+          typeof result.version !== 'string' ||
+          !result.version ||
+          !Array.isArray(result.tasks)) {
         throw Error('Prospect selection mismatch.');
+      }
+
+      if(flexible){
+        const inspection=result as FlexibleWorkloadInspection;
+
+        if(typeof inspection.canDefer!=='boolean' ||
+           typeof inspection.canReturn!=='boolean' ||
+           !Array.isArray(inspection.restrictions) ||
+           !['active','deferred','archived'].includes(inspection.state)){
+
+          throw Error('Invalid workload inspection response.');
+        }
+
+        this.operation.set(
+          inspection.canReturn ? 'return' : 'defer'
+        );
+
+        this.period.set('5');
+        this.date.set(presetReturnDate(5));
+        this.time.set('09:00');
       }
 
       this.state.set(result);
@@ -325,6 +443,42 @@ export class ContactResolutionEditor {
     this.error.set('');
 
     try {
+      if(this.flexible()){
+
+        const operation=this.operation();
+
+        const body=flexibleWorkloadRequest(
+          record as FlexibleWorkloadInspection,
+          operation,
+          this.reason(),
+          this.confirmed(),
+          this.date(),
+          this.time()
+        );
+
+        const saved=await this.store.mutate(
+          this.store.api.prospectUrl(record.engagementId)+
+            (operation==='return'
+              ? '/workload-return'
+              : '/workload'),
+          body,
+          operation==='return'
+            ? 'Prospect returned to active workload.'
+            : 'Prospect deferred. Rental milestone preserved.'
+        );
+
+        this.confirmed.set(false);
+
+        if(saved){
+          this.reason.set('');
+          this.actions.close();
+        }else{
+          this.error.set(this.store.error());
+        }
+
+        return;
+      }
+
       const returning = this.deferred();
       const disposition = this.effectiveDisposition();
 

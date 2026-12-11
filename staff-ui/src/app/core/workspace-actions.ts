@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 
 export type WorkspaceAction =
-  'tour' | 'message' | 'unit' | 'archive' | 'milestone' | 'planning' | 'contact-resolution' | 'contact-identities';
+  'tour' | 'message' | 'unit' | 'archive' | 'milestone' | 'planning' | 'contact-resolution' | 'contact-identities' | 'workload';
 
 export interface ActionRequest {
   action: WorkspaceAction;
