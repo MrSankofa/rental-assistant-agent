@@ -17,6 +17,10 @@ const {
 }=require("./authenticationGeneration");
 
 const {
+  prepareAuthenticationGenerationGuard
+}=require("./authenticationGenerationGuard");
+
+const {
   retentionFields,
   retentionUpdateMask
 }=require("./prospectRetention");
@@ -40,7 +44,7 @@ function validateCommit(writes) {
 
   return writes.map(write => {
     if (!write ||
-        !["create", "replace", "delete", "assertAbsent"].includes(write.operation) ||
+        !["create", "replace", "delete", "assertAbsent", "assertVersion"].includes(write.operation) ||
         typeof write.collection !== "string" ||
         typeof write.id !== "string" ||
         !/^[a-z][a-z0-9-]{2,40}$/.test(write.collection) ||
@@ -51,14 +55,14 @@ function validateCommit(writes) {
            typeof write.value !== "object" ||
            Array.isArray(write.value)
          )) ||
-        (["delete","assertAbsent"].includes(write.operation) &&
+        (["delete","assertAbsent","assertVersion"].includes(write.operation) &&
          Object.hasOwn(write,"value")) ||
         (write.operation==="assertAbsent" &&
          Object.hasOwn(write,"expectedVersion"))) {
       throw new Error("Invalid atomic write");
     }
 
-    if (["replace","delete"].includes(write.operation) &&
+    if (["replace","delete","assertVersion"].includes(write.operation) &&
         (typeof write.expectedVersion !== "string" ||
          !write.expectedVersion)) {
       throw new StoreConflict();
@@ -72,7 +76,7 @@ function validateCommit(writes) {
 
     seen.add(key);
 
-    return ["delete","assertAbsent"].includes(write.operation)
+    return ["delete","assertAbsent","assertVersion"].includes(write.operation)
       ? {...write}
       : {...write, value: copy(write.value)};
   });
@@ -152,8 +156,11 @@ class MemoryStore {
     const authenticationWrites=await prepareAuthenticationWrites(
       this,validated,StoreConflict
     );
-    const coordinated=await prepareCoordinatedWrites(
+    const guarded=await prepareAuthenticationGenerationGuard(
       this,authenticationWrites,options,StoreConflict
+    );
+    const coordinated=await prepareCoordinatedWrites(
+      this,guarded,options,StoreConflict
     );
     const operations=validateCommit(coordinated);
     const prepared = [];
@@ -169,14 +176,15 @@ class MemoryStore {
         throw new StoreConflict();
       }
 
-      if (["replace","delete"].includes(write.operation) &&
+      if (["replace","delete","assertVersion"].includes(write.operation) &&
           (!current ||
            String(current.version) !== write.expectedVersion)) {
         throw new StoreConflict();
       }
 
       // Absence assertions do not create or modify records.
-      if(write.operation==="assertAbsent"){
+      if(write.operation==="assertAbsent" ||
+         write.operation==="assertVersion"){
         continue;
       }
 
@@ -368,8 +376,11 @@ class FirestoreStore {
     const authenticationWrites=await prepareAuthenticationWrites(
       this,validated,StoreConflict
     );
-    const coordinated=await prepareCoordinatedWrites(
+    const guarded=await prepareAuthenticationGenerationGuard(
       this,authenticationWrites,options,StoreConflict
+    );
+    const coordinated=await prepareCoordinatedWrites(
+      this,guarded,options,StoreConflict
     );
     const operations=validateCommit(coordinated);
 
@@ -381,6 +392,13 @@ class FirestoreStore {
         ["create","assertAbsent"].includes(write.operation)
         ? {exists: false}
         : {updateTime: write.expectedVersion};
+
+      if(write.operation==="assertVersion"){
+        return {
+          verify:name,
+          currentDocument
+        };
+      }
 
       if(["delete","assertAbsent"].includes(write.operation)){
         return {

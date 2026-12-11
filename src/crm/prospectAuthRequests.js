@@ -18,6 +18,11 @@ const {
   retentionTimestamp
 }=require("./prospectRetention");
 
+const {
+  readAuthenticationGeneration,
+  authenticationGenerationMatches
+}=require("./authenticationGeneration");
+
 const COLLECTION="prospect-auth-requests";
 
 const REQUEST_TTL_MS=10*60*1000;
@@ -80,6 +85,10 @@ async function enqueueAuthRequest(
       return ACCEPTED;
     }
 
+    const generation=crm.store.authenticationGenerationCoordination
+      ?await readAuthenticationGeneration(crm,request.email)
+      :undefined;
+
     const id="par_"+crypto
       .randomBytes(32).toString("hex");
 
@@ -88,6 +97,9 @@ async function enqueueAuthRequest(
       scope:crm.scope,
       schemaVersion:1,
       status:"pending",
+      ...(generation!==undefined
+        ?{authenticationGeneration:generation}
+        :{}),
       email:request.email,
       propertyId:request.propertyId,
       createdAt:new Date(now).toISOString(),
@@ -104,7 +116,12 @@ async function enqueueAuthRequest(
       collection:COLLECTION,
       id,
       value
-    }]);
+    }],generation!==undefined
+      ?{authenticationGenerationGuard:{
+        email:request.email,
+        expected:generation
+      }}
+      :{});
 
     // Dispatch receives only the opaque request ID.
     // No email or authentication token enters
@@ -225,6 +242,25 @@ async function claimAuthRequest(
     throw fail(409,"Invalid stored authentication request");
   }
 
+  const generation=value.authenticationGeneration;
+
+  if(crm.store.authenticationGenerationCoordination){
+    const current=await readAuthenticationGeneration(
+      crm,request.email
+    );
+
+    if(!authenticationGenerationMatches(generation,current)){
+      await crm.store.commit([{
+        operation:"replace",
+        collection:COLLECTION,
+        id,
+        expectedVersion:row.version,
+        value:scrubbedRecord(value,"expired",now)
+      }]);
+      return null;
+    }
+  }
+
   const claimId="pac_"+crypto
     .randomBytes(24).toString("hex");
 
@@ -245,7 +281,12 @@ async function claimAuthRequest(
       id,
       expectedVersion:row.version,
       value:processing
-    }]);
+    }],crm.store.authenticationGenerationCoordination
+      ?{authenticationGenerationGuard:{
+        email:request.email,
+        expected:generation
+      }}
+      :{});
   }catch(error){
     if(error instanceof StoreConflict){
       return null;
@@ -259,6 +300,9 @@ async function claimAuthRequest(
     claimId,
     request,
     requestCreatedAt:Date.parse(value.createdAt),
+    ...(generation!==undefined
+      ?{requestAuthenticationGeneration:generation}
+      :{}),
     expiresAt:value.expiresAt
   };
 }
@@ -353,7 +397,11 @@ async function processAuthRequest(
       await authenticate(
         claim.request,{
           now:current,
-          requestCreatedAt:claim.requestCreatedAt
+          requestCreatedAt:claim.requestCreatedAt,
+          ...(claim.requestAuthenticationGeneration!==undefined
+            ?{requestAuthenticationGeneration:
+              claim.requestAuthenticationGeneration}
+            :{})
         }
       );
     }

@@ -26,7 +26,8 @@ const isToken = value => typeof value === "string" && /^[A-Za-z0-9_-]{40,100}$/.
 async function issueReturnLink(store, { contactId, engagementId, email }, {
   clock = Date.now,
   ttlMs = LINK_TTL_MS,
-  requestCreatedAt
+  requestCreatedAt,
+  requestAuthenticationGeneration
 } = {}) {
   if (!Number.isInteger(ttlMs) ||
       ttlMs < 60000 ||
@@ -76,6 +77,21 @@ async function issueReturnLink(store, { contactId, engagementId, email }, {
     }
   }
 
+  const generationRequired=
+    store.authenticationGenerationCoordination &&
+    requestCreatedAt!==undefined;
+
+  if(generationRequired && !requestAuthenticationGeneration){
+    throw fail(409,"Authentication request generation required");
+  }
+
+  const generationOptions=generationRequired
+    ?{authenticationGenerationGuard:{
+      email,
+      expected:requestAuthenticationGeneration
+    }}
+    :{};
+
   const raw = token();
   const id = "rl_" + digest(raw);
   const record = { id, contactId, engagementId,
@@ -109,7 +125,7 @@ async function issueReturnLink(store, { contactId, engagementId, email }, {
         id,
         value:record
       }
-    ]);
+    ],generationOptions);
   } catch(error) {
     if(error instanceof StoreConflict)
       throw fail(409,"Prospect changed; generate a new link");

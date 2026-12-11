@@ -183,6 +183,7 @@ async function deliverVerifiedAuthentication(
     env={},
     now=Date.now(),
     requestCreatedAt,
+    requestAuthenticationGeneration,
     loadCandidates,
     issue=issueReturnLink,
     deliver=sendResendEmail
@@ -258,7 +259,10 @@ async function deliverVerifiedAuthentication(
   },{
     clock:()=>now,
     ttlMs:AUTH_LINK_TTL_MS,
-    requestCreatedAt
+    requestCreatedAt,
+    ...(requestAuthenticationGeneration!==undefined
+      ?{requestAuthenticationGeneration}
+      :{})
   });
 
   const message=makeAuthenticationEmail({
@@ -290,7 +294,10 @@ async function requestProspectAuthentication(
     deliver=sendResendEmail
   }={}
 ){
-  if(!enabled(crm,env)){
+  // Coordinated authentication must use the provenance-aware
+  // queue. The legacy synchronous path cannot bypass it.
+  if(crm?.store?.authenticationGenerationCoordination ||
+     !enabled(crm,env)){
     return ACCEPTED;
   }
 
