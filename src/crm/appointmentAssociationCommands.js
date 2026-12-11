@@ -11,8 +11,9 @@ const {
 }=require("./calendlyBookings");
 
 const {
-  makeCalendlyCandidateLookup
-}=require("./calendlyCandidates");
+  makeCalendlyReconciliationLookup,
+  reconciliationIdentityFingerprint
+}=require("./calendlyReconciliationIdentity");
 
 const {
   verifyApprovedCalendlyOwnership
@@ -693,7 +694,17 @@ async function executeAssociation(
 
   const email=normalizeEmail(invitee.email);
 
-  const matches=await makeCalendlyCandidateLookup(
+  // New candidates must retain the exact verified provider identity.
+  // Older candidates remain restricted to primary email matching.
+  if(c.providerIdentityFingerprint!==undefined &&
+     (!/^ci_[a-f0-9]{40}$/.test(c.providerIdentityFingerprint) ||
+      !email ||
+      reconciliationIdentityFingerprint(crm.scope,email)!==
+        c.providerIdentityFingerprint)){
+    return reject("provider-identity-changed",at);
+  }
+
+  const matches=await makeCalendlyReconciliationLookup(
     crm
   )({
     email,
@@ -728,6 +739,8 @@ async function executeAssociation(
      contact.value.id!==c.contactId ||
      engagement.value.id!==c.engagementId ||
      !eligibleContact(crm,contact.value,email) ||
+     (c.providerIdentityFingerprint===undefined &&
+       normalizeEmail(contact.value.email)!==email) ||
      !eligibleEngagement(
        crm,engagement.value,
        c.contactId,c.propertyId
@@ -807,7 +820,10 @@ async function executeAssociation(
     createdAt:booking?.value.createdAt || timestamp,
     updatedAt:timestamp,
     associatedAt:timestamp,
-    associatedBy:command.requestedBy
+    associatedBy:command.requestedBy,
+    ...(c.providerIdentityFingerprint?{
+      providerIdentityFingerprint:c.providerIdentityFingerprint
+    }:{})
   };
 
   const e=engagement.value;

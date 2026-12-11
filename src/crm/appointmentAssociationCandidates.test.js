@@ -366,8 +366,12 @@ const {
 const actor=
   "staff:accounts.google.com:123456789";
 
-async function commandFixture(){
+async function commandFixture({prepare}={}){
   const f=await fixture();
+
+  if(prepare){
+    await prepare(f);
+  }
 
   await publishAppointmentSnapshot(
     f.crm,f.inventory,{now,runId}
@@ -1073,4 +1077,478 @@ test("coordinated command rejects changed contact dependency revision",async()=>
 
   expect(await f.store.list("bookings"))
     .toHaveLength(0);
+});
+
+const {
+  manageContactIdentity,
+  inspectContactIdentities
+}=require("./alternateContactIdentities");
+
+const {
+  correctUnusedAlternateIdentity
+}=require("./alternateIdentityCorrection");
+
+const {
+  makeCalendlyCandidateLookup
+}=require("./calendlyCandidates");
+
+const {
+  reconciliationIdentityFingerprint
+}=require("./calendlyReconciliationIdentity");
+
+const alternateProviderEmail=
+  "fictional-personal@example.test";
+
+async function addProviderAlternate(f){
+
+  const inspection=
+    await inspectContactIdentities(
+      f.crm,f.lead.contactId,{actor}
+    );
+
+  return manageContactIdentity(
+    f.crm,f.lead.contactId,{
+      action:"add",
+      type:"email",
+      value:alternateProviderEmail,
+      purpose:"personal",
+      expectedVersion:inspection.version,
+      confirmed:true,
+      reason:"Fictional personal Calendly identity"
+    },{actor,now}
+  );
+}
+
+async function alternateAssociationFixture(){
+
+  let alternate;
+
+  const f=await commandFixture({
+    prepare:async fixture=>{
+
+      alternate=await addProviderAlternate(
+        fixture
+      );
+
+      fixture.inventory.appointments[0]
+        .invitee.email=alternateProviderEmail;
+    }
+  });
+
+  return {...f,alternate};
+}
+
+async function assertAssociationNotExecuted(f){
+
+  expect(
+    await f.store.list("bookings")
+  ).toHaveLength(0);
+
+  expect(
+    (await f.crm.history(
+      f.lead.engagementId
+    )).stage
+  ).toBe("TOUR_OFFERED");
+}
+
+test("alternate identity creates candidate for canonical prospect",async()=>{
+
+  const f=await fixture();
+
+  await addProviderAlternate(f);
+
+  f.inventory.appointments[0]
+    .invitee.email=alternateProviderEmail;
+
+  const result=await f.build();
+
+  expect(result.candidates)
+    .toHaveLength(1);
+
+  expect(result.candidates[0])
+    .toMatchObject({
+      bookingId:id,
+      contactId:f.lead.contactId,
+      engagementId:f.lead.engagementId,
+      providerIdentityFingerprint:
+        reconciliationIdentityFingerprint(
+          f.crm.scope,
+          alternateProviderEmail
+        )
+    });
+
+  expect(
+    JSON.stringify(result)
+  ).not.toContain(
+    alternateProviderEmail
+  );
+
+  await assertAssociationNotExecuted(f);
+});
+
+test("landlord approves and worker associates alternate email appointment",async()=>{
+
+  const f=await alternateAssociationFixture();
+
+  expect(f.inspection.engagementId)
+    .toBe(f.lead.engagementId);
+
+  expect((await f.request()).status)
+    .toBe("pending");
+
+  await assertAssociationNotExecuted(f);
+
+  expect((await f.execute()).status)
+    .toBe("associated");
+
+  const booking=await f.store.get(
+    "bookings",id
+  );
+
+  expect(booking.value)
+    .toMatchObject({
+      provider:"calendly",
+      engagementId:f.lead.engagementId,
+      status:"scheduled",
+      crmSyncStatus:"completed",
+      providerIdentityFingerprint:
+        reconciliationIdentityFingerprint(
+          f.crm.scope,
+          alternateProviderEmail
+        )
+    });
+
+  expect(
+    (await f.crm.history(
+      f.lead.engagementId
+    )).stage
+  ).toBe("TOUR_SCHEDULED");
+
+  expect(await f.store.list("contacts"))
+    .toHaveLength(1);
+});
+
+test("alternate association preserves contact identity consent and history",async()=>{
+
+  const f=await alternateAssociationFixture();
+
+  const before=await f.store.get(
+    "contacts",f.lead.contactId
+  );
+
+  const engagementBefore=await f.crm.history(
+    f.lead.engagementId
+  );
+
+  await f.request();
+
+  expect((await f.execute()).status)
+    .toBe("associated");
+
+  const after=await f.store.get(
+    "contacts",f.lead.contactId
+  );
+
+  expect(after.value.email)
+    .toBe(before.value.email);
+
+  expect(after.value.alternateIdentities)
+    .toEqual(before.value.alternateIdentities);
+
+  expect(after.value.consent)
+    .toEqual(before.value.consent);
+
+  expect(after.value.identityEpoch)
+    .toBe(before.value.identityEpoch);
+
+  const engagementAfter=await f.crm.history(
+    f.lead.engagementId
+  );
+
+  expect(engagementAfter.history.slice(0,-1))
+    .toEqual(engagementBefore.history);
+
+  expect(engagementAfter.contactId)
+    .toBe(f.lead.contactId);
+
+  const authentication=
+    await makeCalendlyCandidateLookup(
+      f.crm
+    )({
+      email:alternateProviderEmail,
+      propertyId:"virginia"
+    });
+
+  expect(authentication.contacts)
+    .toHaveLength(0);
+});
+
+test("provider switch to another valid identity invalidates prior approval",async()=>{
+
+  const f=await alternateAssociationFixture();
+
+  await f.request();
+
+  // Both addresses belong to the same prospect.
+  // Approval nevertheless applies to the exact
+  // provider identity originally verified.
+
+  f.inventory.appointments[0]
+    .invitee.email=email;
+
+  const result=await f.execute();
+
+  expect(result)
+    .toMatchObject({
+      status:"requires-review",
+      reason:"provider-identity-changed"
+    });
+
+  await assertAssociationNotExecuted(f);
+});
+
+test("retiring alternate identity after approval prevents association",async()=>{
+
+  const f=await alternateAssociationFixture();
+
+  await f.request();
+
+  const inspection=
+    await inspectContactIdentities(
+      f.crm,f.lead.contactId,{actor}
+    );
+
+  await manageContactIdentity(
+    f.crm,f.lead.contactId,{
+      action:"retire",
+      identityId:f.alternate.identityId,
+      expectedVersion:inspection.version,
+      confirmed:true,
+      reason:"Fictional retired provider identity"
+    },{actor,now}
+  );
+
+  expect((await f.execute()).status)
+    .toBe("requires-review");
+
+  await assertAssociationNotExecuted(f);
+});
+
+test("conflicting ownership introduced after approval prevents association",async()=>{
+
+  const f=await alternateAssociationFixture();
+
+  await f.request();
+
+  const conflictId="c_"+"d".repeat(40);
+
+  await f.store.create(
+    "contacts",conflictId,{
+      id:conflictId,
+      scope:f.crm.scope,
+      name:"Fictional Conflicting Prospect",
+      email:alternateProviderEmail,
+      phone:""
+    }
+  );
+
+  expect((await f.execute()).status)
+    .toBe("requires-review");
+
+  await assertAssociationNotExecuted(f);
+});
+
+test("suspension after alternate approval prevents association",async()=>{
+
+  const f=await alternateAssociationFixture();
+
+  await f.request();
+
+  const {
+    suspendPrimaryIdentity
+  }=require("./contactIdentitySuspension");
+
+  const row=await f.store.get(
+    "contacts",f.lead.contactId
+  );
+
+  await suspendPrimaryIdentity(
+    f.crm,f.lead.contactId,{
+      type:"email",
+      expectedVersion:row.version,
+      confirmed:true,
+      reason:"Fictional suspended provider identity"
+    },{actor,now}
+  );
+
+  expect((await f.execute()).status)
+    .toBe("requires-review");
+
+  await assertAssociationNotExecuted(f);
+});
+
+test("pending association protects alternate identity against permanent deletion",async()=>{
+
+  const f=await alternateAssociationFixture();
+
+  await f.request();
+
+  const inspection=
+    await inspectContactIdentities(
+      f.crm,f.lead.contactId,{actor}
+    );
+
+  await expect(
+    correctUnusedAlternateIdentity(
+      f.crm,f.lead.contactId,{
+        action:"delete-incorrect",
+        identityId:f.alternate.identityId,
+        expectedVersion:inspection.version,
+        confirmed:true,
+        reason:"Fictional attempted deletion"
+      },{actor,now}
+    )
+  ).rejects.toMatchObject({
+    status:409
+  });
+
+  expect((await f.execute()).status)
+    .toBe("associated");
+});
+
+test("completed association protects historical provider identity",async()=>{
+
+  const f=await alternateAssociationFixture();
+
+  await f.request();
+
+  expect((await f.execute()).status)
+    .toBe("associated");
+
+  const inspection=
+    await inspectContactIdentities(
+      f.crm,f.lead.contactId,{actor}
+    );
+
+  await expect(
+    correctUnusedAlternateIdentity(
+      f.crm,f.lead.contactId,{
+        action:"delete-incorrect",
+        identityId:f.alternate.identityId,
+        expectedVersion:inspection.version,
+        confirmed:true,
+        reason:"Fictional attempted deletion"
+      },{actor,now}
+    )
+  ).rejects.toMatchObject({
+    status:409
+  });
+
+  const booking=await f.store.get(
+    "bookings",id
+  );
+
+  expect(booking.value.status)
+    .toBe("scheduled");
+});
+
+async function removeProviderFingerprint(f){
+
+  const key=commandId(f.crm.scope,id);
+
+  const row=await f.store.get(
+    COMMAND_COLLECTION,key
+  );
+
+  const legacy={
+    ...row.value,
+    candidate:{
+      ...row.value.candidate
+    }
+  };
+
+  delete legacy.candidate.providerIdentityFingerprint;
+
+  await f.store.replace(
+    COMMAND_COLLECTION,key,
+    legacy,row.version
+  );
+}
+
+test("legacy primary-only command remains executable",async()=>{
+
+  const f=await commandFixture();
+
+  await f.request();
+
+  await removeProviderFingerprint(f);
+
+  expect((await f.execute()).status)
+    .toBe("associated");
+});
+
+test("legacy command cannot gain alternate identity authority",async()=>{
+
+  const f=await alternateAssociationFixture();
+
+  await f.request();
+
+  await removeProviderFingerprint(f);
+
+  expect((await f.execute()).status)
+    .toBe("requires-review");
+
+  await assertAssociationNotExecuted(f);
+});
+
+test("alternate association does not persist raw provider email in command or booking",async()=>{
+
+  const f=await alternateAssociationFixture();
+
+  await f.request();
+
+  const command=await f.store.get(
+    COMMAND_COLLECTION,
+    commandId(f.crm.scope,id)
+  );
+
+  expect(JSON.stringify(command.value))
+    .not.toContain(alternateProviderEmail);
+
+  expect((await f.execute()).status)
+    .toBe("associated");
+
+  const booking=await f.store.get(
+    "bookings",id
+  );
+
+  expect(JSON.stringify(booking.value))
+    .not.toContain(alternateProviderEmail);
+});
+
+test("repeated alternate association execution creates only one booking",async()=>{
+
+  const f=await alternateAssociationFixture();
+
+  await f.request();
+
+  expect((await f.execute()).status)
+    .toBe("associated");
+
+  expect((await f.execute()).status)
+    .toBe("unchanged");
+
+  expect(await f.store.list("bookings"))
+    .toHaveLength(1);
+
+  const engagement=await f.crm.history(
+    f.lead.engagementId
+  );
+
+  expect(
+    engagement.history.filter(
+      entry=>entry.operation===
+        "landlord-approved-association"
+    )
+  ).toHaveLength(1);
 });

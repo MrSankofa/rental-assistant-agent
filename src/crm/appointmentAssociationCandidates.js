@@ -11,8 +11,10 @@ const {
 }=require("./calendlyBookings");
 
 const {
-  makeCalendlyCandidateLookup
-}=require("./calendlyCandidates");
+  makeCalendlyReconciliationLookup,
+  reconciliationContactMatches,
+  reconciliationIdentityFingerprint
+}=require("./calendlyReconciliationIdentity");
 
 const {
   verifyApprovedCalendlyOwnership
@@ -83,7 +85,7 @@ function eligibleContact(
     (!contact.scope ||
       contact.scope===crm.scope) &&
     !identitySuspended(contact,"email") &&
-    normalizedEmail(contact.email)===email &&
+    reconciliationContactMatches(crm,contact,email) &&
     (
       crm.scope!=="rental-staging" ||
       (
@@ -118,7 +120,7 @@ async function buildAssociationCandidates(
   crm,inventory,{
     now=new Date(),
     runId,
-    loadCandidates=makeCalendlyCandidateLookup(crm)
+    loadCandidates=makeCalendlyReconciliationLookup(crm)
   }={}
 ){
   if(!validScope(crm) ||
@@ -280,6 +282,8 @@ async function buildAssociationCandidates(
       engagementId:engagement.id,
       contactVersion:contactRow.version,
       engagementVersion:engagementRow.version,
+      providerIdentityFingerprint:
+        reconciliationIdentityFingerprint(crm.scope,email),
       bookingVersion:existing?.version || null,
       startsAt:new Date(starts).toISOString(),
       endsAt:new Date(ends).toISOString(),
