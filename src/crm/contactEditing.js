@@ -10,6 +10,12 @@ const {
   resolveIdentity
 } = require("./contactIdentityRegistry");
 
+const {
+  equivalentPhone,
+  preparePhoneOwnershipWrites,
+  preparePhoneRevocationWrites
+}=require("./phoneOwnershipWrites");
+
 const fail = (status, message) =>
   Object.assign(new Error(message), {status});
 
@@ -109,6 +115,71 @@ async function identityWrites({
 }) {
   const writes = [];
 
+  if(type==="phone"){
+
+    if(previous){
+
+      const owner=await resolveIdentity(
+        crm,{
+          type:"phone",
+          value:previous
+        }
+      );
+
+      if(owner && owner.contactId!==contactId){
+        throw fail(
+          409,
+          "Previous phone ownership requires review"
+        );
+      }
+    }
+
+    if(next){
+
+      const owner=await resolveIdentity(
+        crm,{
+          type:"phone",
+          value:next
+        }
+      );
+
+      if(owner && owner.contactId!==contactId){
+        throw fail(
+          409,
+          "Phone identity already assigned"
+        );
+      }
+
+      const plan=await preparePhoneOwnershipWrites({
+        crm,
+        contactId,
+        phone:next,
+        actor,
+        timestamp:now
+      });
+
+      writes.push(
+        ...plan.writes,
+        ...plan.guards
+      );
+    }
+
+    if(previous){
+
+      writes.push(
+        ...await preparePhoneRevocationWrites({
+          crm,
+          contactId,
+          phone:previous,
+          actor,
+          timestamp:now
+        })
+      );
+    }
+
+    return writes;
+  }
+
   if (next) {
     const identity = {type, value: next};
     const id = identityId(crm.scope, identity);
@@ -207,6 +278,16 @@ async function editContact(
   }
 
   const previous = row.value;
+
+  if(
+    Object.hasOwn(patch,"phone") &&
+    equivalentPhone(
+      previous.phone,
+      patch.phone
+    )
+  ){
+    patch.phone=previous.phone;
+  }
 
   const {
     identitySuspended

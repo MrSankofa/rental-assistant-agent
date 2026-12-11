@@ -109,7 +109,69 @@ async function preparePhoneOwnershipWrites({
   return {writes,guards};
 }
 
+async function preparePhoneRevocationWrites({
+  crm,
+  contactId,
+  phone,
+  actor,
+  timestamp
+}){
+
+  const writes=[];
+
+  for(const value of phoneIdentityRepresentations(phone)){
+
+    const id=identityId(crm.scope,{
+      type:"phone",
+      value
+    });
+
+    const row=await crm.store.get(
+      "contactidentities",id
+    );
+
+    if(row && (
+      row.value.id!==id ||
+      row.value.scope!==crm.scope ||
+      row.value.contactId!==contactId ||
+      row.value.type!=="phone" ||
+      row.value.matchingOnly===true ||
+      row.value.revokedAt ||
+      row.value.retiredAt
+    )){
+      throw fail();
+    }
+
+    const record=row?.value || {
+      id,
+      scope:crm.scope,
+      contactId,
+      type:"phone",
+      source:"",
+      createdAt:timestamp,
+      createdBy:actor
+    };
+
+    writes.push({
+      operation:row?"replace":"create",
+      collection:"contactidentities",
+      id,
+      ...(row
+        ?{expectedVersion:row.version}
+        :{}),
+      value:{
+        ...record,
+        revokedAt:timestamp,
+        revokedBy:actor
+      }
+    });
+  }
+
+  return writes;
+}
+
 module.exports={
   equivalentPhone,
-  preparePhoneOwnershipWrites
+  preparePhoneOwnershipWrites,
+  preparePhoneRevocationWrites
 };

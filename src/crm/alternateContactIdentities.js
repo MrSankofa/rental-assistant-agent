@@ -265,6 +265,23 @@ async function resolveReconciliationIdentity(
     throw fail(409,"Identity requires reconciliation");
   }
 
+  const {
+    identitySuspended
+  }=require("./contactIdentitySuspension");
+
+  if(
+    record.primary===true &&
+    identitySuspended(
+      contact.value,
+      record.type
+    )
+  ){
+    throw fail(
+      409,
+      "Suspended identity requires reconciliation"
+    );
+  }
+
   for(const entry of ownership.registry){
     if(entry.row?.value.revokedAt ||
        entry.row?.value.retiredAt){

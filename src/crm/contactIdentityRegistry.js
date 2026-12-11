@@ -359,12 +359,20 @@ async function claimIdentity(
 
     const current = contact.value[identity.type];
 
-    if (!current ||
+    const {
+      equivalentPhone
+    }=require("./phoneOwnershipWrites");
+
+    const matches=identity.type==="phone"
+      ?equivalentPhone(current,identity.value)
+      :Boolean(current) &&
         normalizeIdentity({
-          type: identity.type,
-          value: current
-        }).value !== identity.value) {
-      throw fail(409, "Contact information mismatch");
+          type:identity.type,
+          value:current
+        }).value===identity.value;
+
+    if(!matches){
+      throw fail(409,"Contact information mismatch");
     }
   }
 
@@ -376,11 +384,31 @@ async function claimIdentity(
     throw fail(409, "Identity already assigned");
   }
 
-  if (existing?.origin === "registry") {
-    return {contactId, created: false};
-  }
-
   const now = new Date().toISOString();
+
+  let phonePlan=null;
+
+  if(identity.type==="phone"){
+
+    const {
+      preparePhoneOwnershipWrites
+    }=require("./phoneOwnershipWrites");
+
+    phonePlan=await preparePhoneOwnershipWrites({
+      crm,
+      contactId,
+      phone:identity.value,
+      actor,
+      timestamp:now
+    });
+
+    if(!phonePlan.writes.length){
+      return {contactId,created:false};
+    }
+
+  }else if(existing?.origin==="registry"){
+    return {contactId,created:false};
+  }
 
   const auditId = crypto
     .randomBytes(16)
@@ -395,21 +423,26 @@ async function claimIdentity(
         expectedVersion:contact.version,
         value:contact.value
       },
-      {
-        operation: "create",
-        collection: "contactidentities",
-        id,
-        value: {
+      ...(phonePlan
+        ?[
+          ...phonePlan.writes,
+          ...phonePlan.guards
+        ]
+        :[{
+          operation:"create",
+          collection:"contactidentities",
           id,
-          scope: crm.scope,
-          contactId,
-          type: identity.type,
-          source: identity.source || "",
-          createdAt: now,
-          createdBy: actor,
-          revokedAt: null
-        }
-      },
+          value:{
+            id,
+            scope:crm.scope,
+            contactId,
+            type:identity.type,
+            source:identity.source || "",
+            createdAt:now,
+            createdBy:actor,
+            revokedAt:null
+          }
+        }]),
       {
         operation: "create",
         collection: "audits",
@@ -437,8 +470,31 @@ async function claimIdentity(
       crm, identity
     );
 
-    if (winner?.contactId === contactId) {
-      return {contactId, created: false};
+    if(winner?.contactId===contactId){
+
+      if(identity.type==="phone"){
+
+        const {
+          preparePhoneOwnershipWrites
+        }=require("./phoneOwnershipWrites");
+
+        const verified=await preparePhoneOwnershipWrites({
+          crm,
+          contactId,
+          phone:identity.value,
+          actor,
+          timestamp:now
+        });
+
+        if(verified.writes.length){
+          throw fail(
+            409,
+            "Phone ownership changed; refresh and retry"
+          );
+        }
+      }
+
+      return {contactId,created:false};
     }
 
     throw fail(409, "Identity requires reconciliation");
