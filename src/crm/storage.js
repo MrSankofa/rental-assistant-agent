@@ -9,6 +9,14 @@ const {
 }=require("./dependencyRevision");
 
 const {
+  prepareAuthenticationWrites
+}=require("./authenticationGenerationWrites");
+
+const {
+  COLLECTION:authenticationGenerationCollection
+}=require("./authenticationGeneration");
+
+const {
   retentionFields,
   retentionUpdateMask
 }=require("./prospectRetention");
@@ -72,7 +80,12 @@ function validateCommit(writes) {
 
 // Only for unit tests and local demonstrations. Never use in production.
 class MemoryStore {
-  constructor({dependencyCoordination=false}={}) {
+  constructor({dependencyCoordination=false,
+    authenticationGenerationCoordination=false,
+    scope=""}={}) {
+    this.scope=scope;
+    this.authenticationGenerationCoordination=
+      authenticationGenerationCoordination===true;
     this.rows = new Map();
     this.dependencyCoordination=dependencyCoordination===true;
   }
@@ -85,8 +98,14 @@ class MemoryStore {
     if(collection===revisionCollection && id===revisionId){
       throw Error("Dependency revision is storage-managed");
     }
-    if(this.dependencyCoordination &&
-       touchesProtectedDependencies([{collection,operation:"create"}])){
+    if(this.authenticationGenerationCoordination &&
+       collection===authenticationGenerationCollection){
+      throw Error("Authentication generations are storage-managed");
+    }
+    if((this.dependencyCoordination &&
+        touchesProtectedDependencies([{collection,operation:"create"}])) ||
+       (this.authenticationGenerationCoordination &&
+        collection==="contacts")){
       try{
         await this.commit([{
           operation:"create",collection,id,value
@@ -108,8 +127,14 @@ class MemoryStore {
     if(collection===revisionCollection && id===revisionId){
       throw Error("Dependency revision is storage-managed");
     }
-    if(this.dependencyCoordination &&
-       touchesProtectedDependencies([{collection,operation:"replace"}])){
+    if(this.authenticationGenerationCoordination &&
+       collection===authenticationGenerationCollection){
+      throw Error("Authentication generations are storage-managed");
+    }
+    if((this.dependencyCoordination &&
+        touchesProtectedDependencies([{collection,operation:"replace"}])) ||
+       (this.authenticationGenerationCoordination &&
+        collection==="contacts")){
       await this.commit([{
         operation:"replace",collection,id,value,
         expectedVersion:String(expectedVersion || "")
@@ -124,8 +149,11 @@ class MemoryStore {
 
   async commit(writes,options={}) {
     const validated=validateCommit(writes);
+    const authenticationWrites=await prepareAuthenticationWrites(
+      this,validated,StoreConflict
+    );
     const coordinated=await prepareCoordinatedWrites(
-      this,validated,options,StoreConflict
+      this,authenticationWrites,options,StoreConflict
     );
     const operations=validateCommit(coordinated);
     const prepared = [];
@@ -183,7 +211,8 @@ class MemoryStore {
 // Firestore REST uses the Cloud Run service account via the metadata server.
 // Documents store one JSON payload to avoid implicit schema migration surprises.
 class FirestoreStore {
-  constructor({ projectId, scope, databaseId = "(default)", emulatorHost = "", fetchFn = globalThis.fetch, dependencyCoordination = false }) {
+  constructor({ projectId, scope, databaseId = "(default)", emulatorHost = "", fetchFn = globalThis.fetch, dependencyCoordination = false,
+    authenticationGenerationCoordination = false }) {
     if (typeof fetchFn !== "function") throw new Error("Firestore requires Node.js 18 or newer");
     if (!/^[a-z0-9-]{5,63}$/.test(projectId || "")) throw new Error("Invalid project");
     if (!/^[a-z0-9-]{2,40}$/.test(scope || "")) throw new Error("Invalid CRM scope");
@@ -194,6 +223,9 @@ class FirestoreStore {
       throw new Error("Invalid Firestore database ID");
     }
     this.dependencyCoordination=dependencyCoordination===true;
+    this.scope=scope;
+    this.authenticationGenerationCoordination=
+      authenticationGenerationCoordination===true;
     this.databaseId = databaseId;
     this.fetchFn = fetchFn;
     this.token = null;
@@ -268,8 +300,14 @@ class FirestoreStore {
     if(collection===revisionCollection && id===revisionId){
       throw Error("Dependency revision is storage-managed");
     }
-    if(this.dependencyCoordination &&
-       touchesProtectedDependencies([{collection,operation:"create"}])){
+    if(this.authenticationGenerationCoordination &&
+       collection===authenticationGenerationCollection){
+      throw Error("Authentication generations are storage-managed");
+    }
+    if((this.dependencyCoordination &&
+        touchesProtectedDependencies([{collection,operation:"create"}])) ||
+       (this.authenticationGenerationCoordination &&
+        collection==="contacts")){
       try{
         await this.commit([{
           operation:"create",collection,id,value
@@ -294,8 +332,14 @@ class FirestoreStore {
     if(collection===revisionCollection && id===revisionId){
       throw Error("Dependency revision is storage-managed");
     }
-    if(this.dependencyCoordination &&
-       touchesProtectedDependencies([{collection,operation:"replace"}])){
+    if(this.authenticationGenerationCoordination &&
+       collection===authenticationGenerationCollection){
+      throw Error("Authentication generations are storage-managed");
+    }
+    if((this.dependencyCoordination &&
+        touchesProtectedDependencies([{collection,operation:"replace"}])) ||
+       (this.authenticationGenerationCoordination &&
+        collection==="contacts")){
       await this.commit([{
         operation:"replace",collection,id,value,
         expectedVersion:String(expectedVersion || "")
@@ -321,8 +365,11 @@ class FirestoreStore {
 
   async commit(writes,options={}) {
     const validated=validateCommit(writes);
+    const authenticationWrites=await prepareAuthenticationWrites(
+      this,validated,StoreConflict
+    );
     const coordinated=await prepareCoordinatedWrites(
-      this,validated,options,StoreConflict
+      this,authenticationWrites,options,StoreConflict
     );
     const operations=validateCommit(coordinated);
 
