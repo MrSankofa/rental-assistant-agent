@@ -9,9 +9,14 @@ const {
 }=require("./dependencyRevision");
 
 const {
-  unresolvedWork,
   progressionRestrictions
 }=require("./flexibleWorkloadPolicy");
+
+const {
+  inspectRoutineResolution,
+  prepareRoutineResolution,
+  hasUnresolvedWork
+}=require("./atomicWorkloadResolution");
 
 const {
   validateApplicationStep,
@@ -129,7 +134,7 @@ async function loadContext(crm,id,actor){
   );
 
   const outstandingTask=relatedTasks.some(
-    unresolvedWork
+    hasUnresolvedWork
   );
 
   const leaseDependency=Boolean(
@@ -210,11 +215,31 @@ function policy(context){
 async function inspectProgress(crm,id,{actor}={}){
   const context=await loadContext(crm,id,actor);
 
+  const work=await inspectRoutineResolution(
+    crm,context.e
+  );
+
+  const currentPolicy=policy(context);
+
+  const resolvedPolicy=work.protectedTasks.length ||
+    work.resolvableTasks.length>90
+      ?currentPolicy
+      :policy({
+        ...context,
+        outstandingTask:false
+      });
+
   return {
     engagementId:id,
     stage:context.e.stage,
     version:context.row.version,
-    ...policy(context)
+    ...currentPolicy,
+    actionsWithResolution:
+      work.protectedTasks.length ||
+      work.resolvableTasks.length>90
+        ?[]
+        :resolvedPolicy.actions,
+    ...work
   };
 }
 
@@ -227,7 +252,7 @@ async function updateProgress(
     "action","expectedVersion","confirmed",
     "reason","applicationUrl",
     "externalDeliveryConfirmed",
-    "submissionReference"
+    "submissionReference","resolveTasks"
   ]);
 
   if(!input ||
@@ -259,7 +284,32 @@ async function updateProgress(
     throw fail(409,"Prospect changed. Reload before updating.");
   }
 
-  if(!policy(context).actions.includes(input.action)){
+  let resolution={
+    writes:[],
+    taskIds:[]
+  };
+
+  let effectiveContext=context;
+
+  if(Object.hasOwn(input,"resolveTasks")){
+
+    resolution=await prepareRoutineResolution(
+      crm,e,{
+        actor,
+        reason:input.reason,
+        disposition:"superseded-by-progression",
+        tasks:input.resolveTasks,
+        now
+      }
+    );
+
+    effectiveContext={
+      ...context,
+      outstandingTask:false
+    };
+  }
+
+  if(!policy(effectiveContext).actions.includes(input.action)){
     throw fail(409,"Progress action is not currently eligible");
   }
 
@@ -305,6 +355,7 @@ async function updateProgress(
     ...e,
     ...(application?{application}:{}),
     stage,
+    deferredUntil:null,
     nextAction,
     nextActionOwner:nextAction?"staff":"",
     nextActionAt:nextAction?timestamp:null,
@@ -335,6 +386,7 @@ async function updateProgress(
 
   try{
     await crm.store.commit([
+      ...resolution.writes,
       {
         operation:"replace",
         collection:"engagements",
@@ -357,7 +409,8 @@ async function updateProgress(
             operation:input.action,
             previousStage:e.stage,
             stage,
-            reason
+            reason,
+            resolvedTaskIds:resolution.taskIds
           }
         }
       }
@@ -374,6 +427,7 @@ async function updateProgress(
     engagementId:id,
     stage,
     updatedAt:timestamp,
+    resolvedTasks:resolution.taskIds.length,
     deliveryEnabled:false
   };
 }

@@ -6,6 +6,16 @@ const {archiveReleaseBlocker}=
 const crypto=require("crypto");
 const {StoreConflict}=require("./storage");
 
+const {
+  readDependencyRevision
+}=require("./dependencyRevision");
+
+const {
+  inspectRoutineResolution,
+  prepareRoutineResolution,
+  hasUnresolvedWork
+}=require("./atomicWorkloadResolution");
+
 const fail=(status,message)=>
   Object.assign(Error(message),{status});
 
@@ -17,11 +27,6 @@ const ARCHIVABLE_STAGES=new Set([
   "TOUR_COMPLETED",
   "WITHDRAWN",
   "DENIED"
-]);
-
-const CLOSED_TASKS=new Set([
-  "completed",
-  "cancelled"
 ]);
 
 const CLOSED_BOOKINGS=new Set([
@@ -140,20 +145,7 @@ async function archiveBlockers(
 
   if(tasks.some(t=>
     t.engagementId===engagement.id &&
-    (
-      !CLOSED_TASKS.has(t.status) ||
-      (
-        t.delivery &&
-        ![
-          "not-sent",
-          "cancelled",
-          "disabled",
-          "accepted",
-          "delivered",
-          "sent"
-        ].includes(t.delivery.status)
-      )
-    )
+    hasUnresolvedWork(t)
   )){
     blockers.push(
       "Resolve outstanding tasks and delivery first"
@@ -206,6 +198,48 @@ async function inspectArchive(
     ?[]
     :await archiveBlockers(crm,e);
 
+  const work=e.archivedAt || e.supersededBy
+    ?{
+      resolvableTasks:[],
+      protectedTasks:[]
+    }
+    :await inspectRoutineResolution(crm,e);
+
+  let resolutionBlockers=blockers;
+
+  if(!e.archivedAt &&
+     !e.supersededBy &&
+     !work.protectedTasks.length &&
+     work.resolvableTasks.length<=90){
+
+    const proposed=new Map();
+
+    for(const task of work.resolvableTasks){
+
+      const row=await crm.store.get(
+        "tasks",task.id
+      );
+
+      if(!row ||
+         row.version!==task.version ||
+         row.value.engagementId!==e.id){
+
+        throw fail(
+          409,"Task changed; refresh archive inspection"
+        );
+      }
+
+      proposed.set(task.id,{
+        ...row.value,
+        status:"cancelled"
+      });
+    }
+
+    resolutionBlockers=await archiveBlockers(
+      crm,e,{resolvedTasks:proposed}
+    );
+  }
+
   return {
     engagementId,
     propertyId:e.targetId,
@@ -216,6 +250,14 @@ async function inspectArchive(
     canArchive:!e.archivedAt &&
       blockers.length===0,
     canRestore:Boolean(e.archivedAt),
+    canArchiveWithResolution:
+      !e.archivedAt &&
+      !e.supersededBy &&
+      !work.protectedTasks.length &&
+      work.resolvableTasks.length<=90 &&
+      resolutionBlockers.length===0,
+    resolutionBlockers,
+    ...work,
     blockers
   };
 }
@@ -300,7 +342,7 @@ async function changeArchiveState(
 
   const allowed=new Set([
     "action","confirmed",
-    "expectedVersion","reason"
+    "expectedVersion","reason","resolveTasks"
   ]);
 
   if(Object.keys(input).some(k=>!allowed.has(k))){
@@ -311,6 +353,14 @@ async function changeArchiveState(
      !Number.isFinite(now.getTime())){
     throw fail(400,"Invalid operation time");
   }
+
+  const coordinationOptions=
+    crm.store.dependencyCoordination
+      ?{
+        expectedDependencyRevision:
+          await readDependencyRevision(crm.store)
+      }
+      :{};
 
   const row=await loadEngagement(
     crm,engagementId
@@ -341,8 +391,47 @@ async function changeArchiveState(
     );
   }
 
+  let resolution={
+    writes:[],
+    taskIds:[],
+    resolvedTasks:new Map()
+  };
+
+  if(!archiving &&
+     Object.hasOwn(input,"resolveTasks")){
+
+    throw fail(
+      400,"Restoration cannot cancel outstanding work"
+    );
+  }
+
+  if(archiving && e.supersededBy){
+
+    throw fail(
+      409,"Superseded inquiry requires reconciliation"
+    );
+  }
+
   if(archiving){
-    const blockers=await archiveBlockers(crm,e);
+
+    if(Object.hasOwn(input,"resolveTasks")){
+
+      resolution=await prepareRoutineResolution(
+        crm,e,{
+          actor,
+          reason:input.reason,
+          disposition:"superseded-by-archive",
+          tasks:input.resolveTasks,
+          now
+        }
+      );
+    }
+
+    const blockers=await archiveBlockers(
+      crm,e,{
+        resolvedTasks:resolution.resolvedTasks
+      }
+    );
 
     if(blockers.length){
       throw fail(409,blockers.join("; "));
@@ -384,6 +473,7 @@ async function changeArchiveState(
 
   try{
     await crm.store.commit([
+      ...resolution.writes,
       {
         operation:"replace",
         collection:"engagements",
@@ -406,12 +496,13 @@ async function changeArchiveState(
           details:{
             reason,
             stage:e.stage,
-            propertyId:e.targetId
+            propertyId:e.targetId,
+            resolvedTaskIds:resolution.taskIds
           },
           at:timestamp
         }
       }
-    ]);
+    ],coordinationOptions);
   }catch(error){
     if(error instanceof StoreConflict){
       throw fail(
@@ -427,6 +518,7 @@ async function changeArchiveState(
     stage:e.stage,
     archived:archiving,
     archivedAt:updated.archivedAt,
+    resolvedTasks:resolution.taskIds.length,
     deliveryEnabled:false
   };
 }
