@@ -52,6 +52,7 @@ import {
              'CONTACT_CAPTURED',
              'TOUR_OFFERED',
              'TOUR_SCHEDULED',
+             'TOUR_COMPLETED',
              'TOUR_CANCELLED',
              'NO_SHOW'
            ].includes(p.stage)) {
@@ -63,8 +64,8 @@ import {
         </button>
 
         <p class="muted">
-          Schedule, update or record an actual completed
-          showing from the appointment workspace.
+          Schedule a tour, record attendance, or correct
+           an eligible previously recorded outcome.
         </p>
       }
 

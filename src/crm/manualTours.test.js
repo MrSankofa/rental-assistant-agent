@@ -1623,3 +1623,141 @@ test.each([
     ).toBe("TOUR_COMPLETED");
   }
 );
+
+test("tour response exposes eligible terminal corrections",async()=>{
+
+  const f=await completedTourFixture();
+
+  const result=await listTours(
+    f.crm,f.engagementId,{actor}
+  );
+
+  const booking=result.bookings.find(
+    record=>record.id===f.first.bookingId
+  );
+
+  expect(
+    booking.outcomeCapabilities.correctionOptions
+  ).toEqual(
+    expect.arrayContaining(["no-show","cancelled"])
+  );
+
+  expect(
+    booking.outcomeCapabilities.correctionOptions
+  ).not.toContain("completed");
+});
+
+test("tour response distinguishes current and older historical outcomes",async()=>{
+
+  const f=await multipleTourFixture();
+
+  const result=await listTours(
+    f.crm,f.engagementId,{actor}
+  );
+
+  const older=result.bookings.find(
+    record=>record.id===f.older.bookingId
+  );
+
+  const current=result.bookings.find(
+    record=>record.id===f.current.bookingId
+  );
+
+  expect(
+    older.outcomeCapabilities.correctionOptions
+  ).toEqual([]);
+
+  expect(
+    current.outcomeCapabilities.correctionOptions
+  ).toContain("no-show");
+});
+
+test("tour response exposes verified Calendly attendance actions",async()=>{
+
+  const f=await calendlyOutcomeFixture();
+
+  const result=await listTours(
+    f.crm,f.engagementId,{actor}
+  );
+
+  const booking=result.bookings.find(
+    record=>record.id===f.first.bookingId
+  );
+
+  expect(booking.outcomeCapabilities)
+    .toMatchObject({
+      recordCompleted:true,
+      correctionOptions:[]
+    });
+
+  expect(
+    booking.outcomeCapabilities.recordNoShow
+  ).toBe(
+    Date.parse(booking.endsAt)<=Date.now()
+  );
+});
+
+test("tour response exposes provider outcome conflict without raw provider identifiers",async()=>{
+
+  const f=await calendlyOutcomeFixture();
+
+  await recordProviderOutcome(
+    f,"complete"
+  );
+
+  await cancelProviderBooking(f);
+
+  const result=await listTours(
+    f.crm,f.engagementId,{actor}
+  );
+
+  const booking=result.bookings.find(
+    record=>record.id===f.first.bookingId
+  );
+
+  expect(booking)
+    .toMatchObject({
+      status:"completed",
+      providerStatus:"canceled",
+      providerOutcomeConflict:true,
+      landlordOutcome:{
+        status:"completed",
+        corrected:false
+      }
+    });
+
+  expect(booking.providerInviteeId)
+    .toBeUndefined();
+
+  expect(booking.landlordOutcome.recordedBy)
+    .toBeUndefined();
+
+  expect(booking.landlordOutcome.reason)
+    .toBeUndefined();
+});
+
+test("tour response withholds correction after application progression",async()=>{
+
+  const f=await completedTourFixture();
+
+  const row=await f.crm.store.get(
+    "engagements",f.engagementId
+  );
+
+  await f.crm.store.replace(
+    "engagements",f.engagementId,{
+      ...row.value,
+      stage:"APPLICATION_INVITED",
+      application:{status:"invited"}
+    },row.version
+  );
+
+  const result=await listTours(
+    f.crm,f.engagementId,{actor}
+  );
+
+  expect(
+    result.bookings[0]
+      .outcomeCapabilities.correctionOptions
+  ).toEqual([]);
+});

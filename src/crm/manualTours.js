@@ -162,6 +162,118 @@ async function loadProspect(crm,engagementId){
   return {...row,contact};
 }
 
+
+function tourOutcomeCapabilities(
+  engagement,booking,records,now
+){
+
+  const result={
+    recordCompleted:false,
+    recordNoShow:false,
+    correctionOptions:[]
+  };
+
+  if(
+    booking.crmSyncStatus!=="completed" ||
+    booking.engagementId!==engagement.id ||
+    booking.propertyId!==engagement.targetId ||
+    typeof booking.version!=="string" ||
+    !booking.version ||
+    engagement.application ||
+    engagement.handoff ||
+    engagement.parallelMoveIn
+  ){
+
+    return result;
+  }
+
+  if(booking.provider==="manual"){
+
+    if(!/^mb_[a-f0-9]{32}$/.test(booking.id)){
+      return result;
+    }
+
+  }else if(booking.provider==="calendly"){
+
+    const {bookingId}=require("./calendlyBookings");
+
+    if(
+      typeof booking.providerInviteeId!=="string" ||
+      !/^https:\/\/api\.calendly\.com\/scheduled_events\/[a-zA-Z0-9-]+\/invitees\/[a-zA-Z0-9-]+$/
+        .test(booking.providerInviteeId) ||
+      bookingId(booking.providerInviteeId)!==booking.id
+    ){
+
+      return result;
+    }
+
+  }else{
+
+    return result;
+  }
+
+  const active=records.filter(record=>
+    record.engagementId===engagement.id &&
+    ["scheduled","pending-review"].includes(record.status)
+  );
+
+  const scheduled=(
+    engagement.stage==="TOUR_SCHEDULED" &&
+    booking.status==="scheduled" &&
+    active.length===1 &&
+    active[0].id===booking.id &&
+    (
+      booking.provider==="calendly"
+        ?engagement.activeTourBookingId===booking.id
+        :(
+          !engagement.activeTourBookingId ||
+          engagement.activeTourBookingId===booking.id
+        )
+    )
+  );
+
+  if(scheduled){
+
+    result.recordCompleted=true;
+
+    result.recordNoShow=
+      Number.isFinite(Date.parse(booking.endsAt)) &&
+      Date.parse(booking.endsAt)<=now.getTime();
+
+    return result;
+  }
+
+  for(const outcome of [
+    "completed","no-show","cancelled"
+  ]){
+
+    try{
+
+      correctTourOutcome({
+        engagement,
+        booking,
+        records,
+        input:{
+          outcome,
+          expectedBookingVersion:booking.version,
+          reason:"Read-only outcome eligibility inspection"
+        },
+        now
+      });
+
+      result.correctionOptions.push(outcome);
+
+    }catch(error){
+
+      if(![400,409].includes(error.status)){
+        throw error;
+      }
+    }
+  }
+
+  return result;
+}
+
 async function listTours(crm,engagementId,{actor}={}){
   authorize(crm,actor);
 
@@ -204,7 +316,21 @@ async function listTours(crm,engagementId,{actor}={}){
         endsAt:b.endsAt,
         status:b.status,
         crmSyncStatus:b.crmSyncStatus,
-        updatedAt:b.updatedAt
+        updatedAt:b.updatedAt,
+        providerStatus:
+          typeof b.providerStatus==="string"
+            ?b.providerStatus:null,
+        providerOutcomeConflict:
+          b.providerOutcomeConflict===true,
+        landlordOutcome:b.landlordOutcome
+          ?{
+            status:b.landlordOutcome.status,
+            recordedAt:b.landlordOutcome.recordedAt,
+            corrected:b.landlordOutcome.corrected===true
+          }:null,
+        outcomeCapabilities:tourOutcomeCapabilities(
+          row.value,b,versioned,new Date()
+        )
       }))
       .sort((a,b)=>
         String(b.startsAt).localeCompare(

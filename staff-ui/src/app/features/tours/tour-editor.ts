@@ -16,22 +16,14 @@ import {
   formatDetroitTime
 } from '../../core/appointment-time';
 
-interface Booking {
-  id: string;
-  provider: string;
-  source?: string;
-  status: string;
-  crmSyncStatus?: string;
-  startsAt: string;
-  endsAt: string;
-}
-
-interface TourState {
-  engagementId: string;
-  stage: string;
-  version: unknown;
-  bookings: Booking[];
-}
+import {
+  TourState,
+  availableTourActions,
+  selectedTourBooking,
+  correctionOptions,
+  requiresOutcomeReason,
+  outcomeRequestFields
+} from './tour-outcome-policy';
 
 @Component({
   selector: 'crm-tour-editor',
@@ -41,6 +33,12 @@ interface TourState {
     @if (error()) {
       <p class="error" role="alert">{{ error() }}</p>
     }
+
+    <button type="button"
+            [disabled]="loading() || store.loading()"
+            (click)="refreshAppointments()">
+      Refresh appointment records
+    </button>
 
     @if (loading()) {
       <p class="muted">Loading appointment records...</p>
@@ -64,6 +62,33 @@ interface TourState {
           </div>
           <span class="status-chip">{{ booking.status }}</span>
         </article>
+
+        @if (booking.landlordOutcome; as outcome) {
+          <p class="muted">
+            Landlord-recorded outcome: {{ outcome.status }}.
+            @if (outcome.corrected) {
+              Previous outcome corrected; history retained.
+            }
+          </p>
+        }
+
+        @if (booking.providerOutcomeConflict) {
+          <div class="warning" role="status">
+            Calendly status: {{ booking.providerStatus || 'Unknown' }}.
+            The landlord-recorded attendance outcome is retained.
+            Review the external appointment before further changes.
+          </div>
+        }
+
+        @if (booking.provider === 'calendly') {
+          <p>
+            <a href="https://calendly.com/app/scheduled_events"
+               target="_blank"
+               rel="noopener noreferrer">
+              Review appointment in Calendly
+            </a>
+          </p>
+        }
       } @empty {
         <p class="muted">No appointments recorded.</p>
       }
@@ -161,6 +186,47 @@ interface TourState {
             send a confirmation message.
           </p>
 
+          @if (selectedBooking(); as selected) {
+            <div class="record-summary">
+              <small>Selected appointment</small>
+              <strong>{{ formatTime(selected.startsAt) }}</strong>
+              <small>Current status: {{ selected.status }}</small>
+            </div>
+          }
+
+          @if (action() === 'correct-outcome') {
+            <label>Actual corrected outcome
+              <select name="correctedOutcome"
+                      required
+                      [ngModel]="correctedOutcome()"
+                      (ngModelChange)="correctedOutcome.set($event);
+                        confirmed.set(false)">
+                <option value="">Select actual outcome</option>
+                @for (option of corrections(); track option) {
+                  <option [value]="option">
+                    {{ outcomeLabel(option) }}
+                  </option>
+                }
+              </select>
+            </label>
+
+            <p class="muted">
+              The original outcome and appointment history
+              will be retained.
+            </p>
+          }
+
+          @if (reasonRequired()) {
+            <label>Outcome reason
+              <textarea name="outcomeReason"
+                        required minlength="3" maxlength="300"
+                        [ngModel]="reason()"
+                        (ngModelChange)="reason.set($event);
+                          confirmed.set(false)">
+              </textarea>
+            </label>
+          }
+
           @if (requiresOutcomeConfirmation()) {
             <label class="checkbox-label">
               <input type="checkbox"
@@ -173,8 +239,12 @@ interface TourState {
 
           <button class="primary"
                   [disabled]="tourForm.invalid ||
-                    (requiresOutcomeConfirmation() && !confirmed()) || loading() || store.loading()">
-            {{ (action() === 'complete' ||
+                    !validOutcomeDraft() ||
+                    (requiresOutcomeConfirmation() && !confirmed()) ||
+                    loading() || store.loading()">
+            {{ action() === 'correct-outcome'
+              ? 'Confirm outcome correction'
+              : (action() === 'complete' ||
                 action() === 'record-completed')
               ? 'Record completed tour'
               : action() === 'cancel'
@@ -186,9 +256,10 @@ interface TourState {
         </form>
       } @else {
         <p class="warning">
-          No eligible manual appointment actions.
-          Calendly-managed appointments must be managed
-          through Calendly and reconciled normally.
+          No eligible appointment changes for the current
+          rental stage and booking records.
+          Review the current history and related rental
+          activity before recording another outcome.
         </p>
       }
     }
@@ -203,6 +274,8 @@ export class TourEditor {
   readonly error = signal('');
   readonly loading = signal(false);
   readonly confirmed = signal(false);
+  readonly correctedOutcome = signal('');
+  readonly reason = signal('');
 
   readonly formatTime = formatDetroitTime;
 
@@ -241,37 +314,64 @@ export class TourEditor {
       ? booking : null;
   });
 
-  readonly actions = computed(() => {
-    const state = this.state();
+  readonly actions = computed(() =>
+    availableTourActions(this.state())
+  );
 
-    if (!state) return [];
+  readonly selectedBooking = computed(() =>
+    selectedTourBooking(this.state(),this.action())
+  );
 
-    if ([
-      'CONTACT_CAPTURED',
-      'TOUR_OFFERED',
-      'TOUR_CANCELLED',
-      'NO_SHOW'
-    ].includes(state.stage) &&
-      this.activeBookings().length === 0) {
-      return ['schedule','record-completed'];
+  readonly corrections = computed(() =>
+    correctionOptions(this.selectedBooking())
+  );
+
+  readonly reasonRequired = computed(() =>
+    requiresOutcomeReason(
+      this.action(),this.selectedBooking()
+    )
+  );
+
+  validOutcomeDraft(): boolean {
+    if(this.reasonRequired() &&
+       (
+         this.reason().trim().length<3 ||
+         this.reason().length>300
+       )) return false;
+
+    if(this.action()==='correct-outcome'){
+      return this.corrections()
+        .includes(this.correctedOutcome());
     }
 
-    const manual = this.eligibleManual();
+    return true;
+  }
 
-    if (state.stage !== 'TOUR_SCHEDULED' || !manual) {
-      return [];
-    }
+  outcomeLabel(value: string): string {
+    return ({
+      completed:'Tour completed',
+      'no-show':'Prospect did not attend',
+      cancelled:'Tour cancelled'
+    } as Record<string,string>)[value] ?? value;
+  }
 
-    return Date.parse(manual.endsAt) <= Date.now()
-      ? ['reschedule', 'complete', 'cancel', 'no-show']
-      : ['reschedule', 'complete', 'cancel'];
-  });
+  async refreshAppointments(): Promise<void> {
+    if(this.loading() || this.store.loading()) return;
+
+    if(this.hasUnsavedChanges() &&
+       !window.confirm(
+         'Refresh appointment records and discard unsaved changes?'
+       )) return;
+
+    await this.load(this.engagementId());
+  }
 
   private cleanSnapshot = '';
 
   requiresOutcomeConfirmation(): boolean {
     return [
-      'complete','no-show','record-completed'
+      'complete','no-show','record-completed',
+      'correct-outcome'
     ].includes(this.action());
   }
 
@@ -282,6 +382,8 @@ export class TourEditor {
       this.time,
       this.duration,
       this.source,
+      this.correctedOutcome(),
+      this.reason(),
       this.confirmed()
     ]);
   }
@@ -298,7 +400,8 @@ export class TourEditor {
       reschedule:'Update date or time',
       cancel:'Cancel appointment',
       complete:'Record completed tour',
-      'no-show':'Record no-show'
+      'no-show':'Record no-show',
+      'correct-outcome':'Correct recorded outcome'
     } as Record<string,string>)[value] ?? value;
   }
 
@@ -313,6 +416,8 @@ export class TourEditor {
     const sequence = ++this.sequence;
 
     this.state.set(null);
+    this.correctedOutcome.set('');
+    this.reason.set('');
     this.confirmed.set(false);
     this.error.set('');
     this.loading.set(true);
@@ -329,7 +434,10 @@ export class TourEditor {
 
       if (sequence !== this.sequence) return;
 
-      if (result.engagementId !== id) {
+      if (result.engagementId !== id ||
+          typeof result.version !== 'string' ||
+          !result.version ||
+          !Array.isArray(result.bookings)) {
         throw Error('Appointment selection mismatch.');
       }
 
@@ -385,7 +493,11 @@ export class TourEditor {
   }
 
   changeAction(value: string): void {
+    if(this.loading() || this.store.loading()) return;
+
     this.action.set(value);
+    this.correctedOutcome.set('');
+    this.reason.set('');
     this.confirmed.set(false);
     this.error.set('');
     this.prefillAppointment();
@@ -399,7 +511,8 @@ export class TourEditor {
     if (!state || state.engagementId !== id ||
         (this.requiresOutcomeConfirmation() &&
           !this.confirmed()) ||
-        !this.actions().includes(action) ||
+        !this.validOutcomeDraft() ||
+        !availableTourActions(state).includes(action) ||
         this.loading() || this.store.loading() ||
         !this.store.dashboard()?.manualToursEnabled ||
         !this.store.dashboard()?.ownerProspectsEnabled) {
@@ -414,11 +527,23 @@ export class TourEditor {
       };
 
       if (!['schedule','record-completed'].includes(action)) {
-        const booking = this.eligibleManual();
+        const booking=selectedTourBooking(
+          state,action
+        );
 
-        if (!booking) throw Error('No eligible appointment.');
+        if(!booking){
+          throw Error('No eligible appointment. Refresh the record.');
+        }
 
-        body['bookingId'] = booking.id;
+        Object.assign(
+          body,
+          outcomeRequestFields(
+            action,
+            booking,
+            this.correctedOutcome(),
+            this.reason()
+          )
+        );
       }
 
       if ([
