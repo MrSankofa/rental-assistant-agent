@@ -21,6 +21,10 @@ const {
 }=require("./authenticationGenerationGuard");
 
 const {
+  operationalCoordinationOptions
+}=require("./operationalCoordination");
+
+const {
   retentionFields,
   retentionUpdateMask
 }=require("./prospectRetention");
@@ -459,6 +463,7 @@ class FirestoreStore {
 }
 
 function makeStore(env = process.env) {
+  const coordination=operationalCoordinationOptions(env);
   if (env.CRM_BACKEND === "memory") {
     if (env.NODE_ENV === "production") throw new Error("In-memory CRM forbidden in production");
     return new MemoryStore();
@@ -469,7 +474,8 @@ function makeStore(env = process.env) {
       scope: env.CRM_SCOPE || "rental-mvp",
       // Preserve (default) for existing clients; reject explicitly invalid IDs.
       databaseId: env.CRM_DATABASE === undefined ? "(default)" : env.CRM_DATABASE,
-      emulatorHost: env.FIRESTORE_EMULATOR_HOST || ""
+      emulatorHost: env.FIRESTORE_EMULATOR_HOST || "",
+      ...coordination
     });
   }
   return null;
