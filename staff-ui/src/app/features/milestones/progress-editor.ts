@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
+import { RestrictionReview } from '../../shared/restriction-review';
 import { CrmStore } from '../../core/crm-store';
 
 import {
@@ -29,7 +30,7 @@ interface ProgressRecord extends ProgressResolution {
 @Component({
   selector: 'crm-progress-editor',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, RestrictionReview],
   template: `
     @if (error()) {
       <p class="error" role="alert">{{ error() }}</p>
@@ -183,6 +184,12 @@ interface ProgressRecord extends ProgressResolution {
 
       @for (blocker of row.blockers; track blocker) {
         <p class="warning">{{ blocker }}</p>
+        <crm-restriction-review
+          [engagementId]="row.engagementId"
+          [stage]="row.stage"
+          [restriction]="blocker"
+          [localRefresh]="true"
+          (refreshRequested)="refresh()"/>
       }
 
       @if (!options().length && !row.blockers.length) {

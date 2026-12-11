@@ -29,8 +29,23 @@ export class CrmStore {
   );
 
   readonly selected = computed(
-    () => this.prospects().find(
+    () => [
+      ...this.prospects(),
+      ...this.deferredProspects()
+    ].find(
       p => p.id === this.selectedId()
+    ) ?? null
+  );
+
+  readonly selectedActive = computed(() =>
+    this.prospects().find(
+      prospect => prospect.id === this.selectedId()
+    ) ?? null
+  );
+
+  readonly selectedDeferred = computed(() =>
+    this.deferredProspects().find(
+      prospect => prospect.id === this.selectedId()
     ) ?? null
   );
 

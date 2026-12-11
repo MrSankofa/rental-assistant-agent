@@ -40,7 +40,9 @@
 </div>
 
 <div class="pipeline-layout"
-     [class.inspector-closed]="!store.selected()">
+     [class.inspector-closed]="
+       !store.selectedActive() && !store.selectedDeferred()
+     ">
 
   <div class="pipeline-main">
 
@@ -303,6 +305,69 @@
         </article>
       }
     </section>
+
+    @if (providerReviewContext(); as id) {
+      <section class="calendly-reconciliation"
+               aria-label="Selected provider reconciliation">
+
+        <h3>Provider appointment review</h3>
+
+        <p>
+          Prospect reference:
+          #{{ id.slice(-8).toUpperCase() }}
+        </p>
+
+        @for (appointment of
+          appointmentWorkspace()?.appointments || [];
+          track appointment.bookingId) {
+
+          @if (appointment.engagementId === id) {
+            <article class="appointment-record">
+              <div>
+                <strong>{{ appointment.displayName }}</strong>
+                <small>{{ appointmentStatusLabel(appointment) }}</small>
+                <small>{{ formatDetroitTime(appointment.startsAt) }}</small>
+                <small>{{ appointmentSourceLabel(appointment) }}</small>
+              </div>
+
+              <button type="button"
+                      [disabled]="reviewBusy() || store.loading()"
+                      (click)="openBriefingAppointment(
+                        appointment.bookingId,
+                        appointment.propertyId
+                      )">
+                Locate appointment review
+              </button>
+            </article>
+          }
+        }
+
+        @for (issue of operationalIssues(); track $index) {
+          @if (issue.engagementId === id) {
+            <article class="appointment-record">
+              <strong>{{ issue.label }}</strong>
+
+              @if (issue.exceptionId &&
+                   store.dashboard()?.appointmentActionsEnabled) {
+                <button type="button"
+                        [disabled]="reviewBusy() || store.loading()"
+                        (click)="openExceptionReview(
+                          issue.exceptionId
+                        )">
+                  Review exception
+                </button>
+              }
+            </article>
+          }
+        }
+
+        <p class="muted">
+          Unmatched provider appointments may not have
+          an engagement reference. Review the complete
+          reconciliation list below when necessary.
+        </p>
+      </section>
+    }
 
     @if (appointmentWorkspace(); as workspace) {
       <section class="calendly-reconciliation"
@@ -653,7 +718,7 @@
 
     @if (reconciliation(); as report) {
       <details class="calendly-reconciliation"
-               [open]="!appointmentWorkspace()"
+               [open]="!appointmentWorkspace() || !!providerReviewContext()"
                aria-label="Calendly synchronization diagnostics">
         <summary>
           <strong>Synchronization diagnostics</strong>
@@ -1069,7 +1134,56 @@
     }
   </div>
 
-  @if (store.selected(); as prospect) {
+  @if (store.selectedActive(); as prospect) {
     <crm-prospect-inspector [prospect]="prospect"/>
+  } @else if (store.selectedDeferred(); as prospect) {
+    <aside class="prospect-inspector surface"
+           aria-label="Deferred prospect review">
+      <header class="inspector-heading">
+        <div>
+          <h2>{{ prospect.contact?.name || 'Deferred prospect' }}</h2>
+          <p>Deferred workload</p>
+        </div>
+
+        <button type="button"
+                aria-label="Close prospect inspector"
+                (click)="store.selectedId.set(null)">×</button>
+      </header>
+
+      <crm-status [stage]="prospect.stage"/>
+
+      <p>
+        {{ propertyLabel(prospect.property) }}
+        · #{{ prospect.id.slice(-8).toUpperCase() }}
+      </p>
+
+      <p>
+        Returns:
+        {{ prospect.deferredUntil
+          ? formatDetroitTime(prospect.deferredUntil)
+          : 'Return date unavailable' }}
+      </p>
+
+      <p class="muted">
+        This inquiry remains deferred.
+        Active pipeline editing is unavailable here.
+      </p>
+
+      @if (store.dashboard()?.workloadActionsEnabled) {
+        <button type="button"
+                [disabled]="store.loading()"
+                (click)="actions.open('workload', prospect.id)">
+          Manage return date or return now
+        </button>
+      }
+
+      @if (store.dashboard()?.prospectArchiveEnabled) {
+        <button type="button"
+                [disabled]="store.loading()"
+                (click)="navigation.open('Archive', prospect.id)">
+          Review deferred inquiry
+        </button>
+      }
+    </aside>
   }
 </div>

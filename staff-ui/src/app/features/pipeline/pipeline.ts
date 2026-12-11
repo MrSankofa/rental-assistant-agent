@@ -1,6 +1,8 @@
 import {
   Component,
   computed,
+  effect,
+  untracked,
   inject,
   signal
 } from '@angular/core';
@@ -32,6 +34,7 @@ import {
 } from '../../core/appointment-policy';
 
 import { WorkspaceActions } from '../../core/workspace-actions';
+import { WorkspaceNavigation } from '../../core/workspace-navigation';
 import { CrmStore } from '../../core/crm-store';
 
 import {
@@ -75,6 +78,38 @@ export class Pipeline {
 
   readonly store = inject(CrmStore);
   readonly actions = inject(WorkspaceActions);
+  readonly navigation = inject(WorkspaceNavigation);
+
+  readonly providerReviewContext = computed(() => {
+    const request = this.navigation.request();
+
+    return request?.workspace === 'Pipeline' &&
+      request.focus === 'provider'
+        ? request.engagementId
+        : null;
+  });
+
+  constructor() {
+    effect(() => {
+      const id = this.providerReviewContext();
+
+      if (!id) return;
+
+      untracked(() => {
+        this.property.set('');
+        this.setAppointmentTab('review');
+
+        this.appointmentLimit.set(
+          Math.max(5, this.filteredAppointments().length)
+        );
+
+        this.visibleIssueCount.set(
+          Math.max(5, this.operationalIssues().length)
+        );
+      });
+    });
+  }
+
   readonly menuId = signal<string | null>(null);
 
   readonly pageNumbers = computed(() =>

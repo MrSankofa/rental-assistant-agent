@@ -44,6 +44,20 @@ function legacyAdminEnabled(env) {
     env.CRM_REAL_INTAKE_ENABLED !== "true";
 }
 
+// A missing or conflicting delivery record is not evidence of non-delivery.
+function recordedDeliveryStatus(task){
+  const allowed=new Set([
+    "not-sent","cancelled","disabled","accepted","sent","delivered",
+    "reserved","delivery-reserved","delivery-needs-reconciliation",
+    "needs-reconciliation","uncertain","failed","pending","processing"
+  ]);
+  const nested=task.delivery?.status;
+  const legacy=task.deliveryStatus;
+  if(nested != null && legacy != null && nested!==legacy) return null;
+  const status=nested ?? legacy;
+  return allowed.has(status) ? status : null;
+}
+
 function summarizeDashboard(contacts, engagements, tasks, {deliveryMode="disabled", workspace="staging",actionsEnabled=false,now=new Date()}={}) {
   const byId = new Map(contacts.map(c => [c.id, c]));
   const archivedIds=new Set(
@@ -111,6 +125,16 @@ function summarizeDashboard(contacts, engagements, tasks, {deliveryMode="disable
     pipeline,
     deferredProspects,
     overview:summarizePipeline(pipeline),
+    // Separate read-only projection; do not put archived or deferred work
+    // back into the operational task queue. No draft or recipient data.
+    restrictionReviewTasks:tasks.filter(t=>
+      engagements.some(e=>e.id===t.engagementId && e.domain==="rental" &&
+        (!t.scope || t.scope===(e.scope || (workspace==="live"?"rental-live":"rental-staging"))))
+    ).map(t=>({
+      id:t.id,engagementId:t.engagementId,status:t.status,
+      summary:String(t.summary || "Outstanding work").slice(0,300),
+      dueAt:t.dueAt || null,recordedDeliveryStatus:recordedDeliveryStatus(t)
+    })),
     tasks:tasks
       .filter(t=>
         !archivedIds.has(t.engagementId) &&
@@ -127,4 +151,4 @@ function summarizeDashboard(contacts, engagements, tasks, {deliveryMode="disable
     }))
   };
 }
-module.exports={staffEnabled,stagingStaffEnabled,liveStaffEnabled,legacyAdminEnabled,summarizeDashboard};
+module.exports={recordedDeliveryStatus,staffEnabled,stagingStaffEnabled,liveStaffEnabled,legacyAdminEnabled,summarizeDashboard};

@@ -3,11 +3,18 @@ import {
   ElementRef,
   effect,
   inject,
-  viewChild
+  viewChild,
+  untracked
 } from '@angular/core';
 
 import { CrmStore } from '../core/crm-store';
 import { WorkspaceActions } from '../core/workspace-actions';
+import { WorkspaceNavigation } from '../core/workspace-navigation';
+import { RestrictionNavigation } from '../core/restriction-navigation';
+
+import {
+  executeRestrictionNavigation
+} from '../core/restriction-navigation-executor';
 
 import { ContactIdentityEditor }
   from '../features/identities/contact-identity-editor';
@@ -99,6 +106,8 @@ import { MessageEditor } from '../features/messages/message-editor';
 export class ActionDrawer {
   readonly store = inject(CrmStore);
   readonly actions = inject(WorkspaceActions);
+  readonly navigation = inject(RestrictionNavigation);
+  readonly workspaceNavigation = inject(WorkspaceNavigation);
 
   readonly drawer =
     viewChild<ElementRef<HTMLDialogElement>>('drawer');
@@ -158,6 +167,41 @@ export class ActionDrawer {
 
   constructor() {
     effect(() => {
+      const pending = this.navigation.pending();
+
+      if (!pending) return;
+
+      untracked(() => {
+        const request = this.navigation.consume();
+
+        if (!request) return;
+
+        // The current integration accepts requests only
+        // from a matching, open action drawer.
+        if (
+          this.actions.current()?.engagementId !==
+            request.engagementId
+        ) {
+          return;
+        }
+
+        executeRestrictionNavigation(request, {
+          busy: () => this.navigationBusy(),
+          dirty: () => this.hasUnsavedChanges(),
+          confirmDiscard: () => window.confirm(
+            'Discard unsaved changes or uncopied private links?'
+          ),
+          closeDrawer: () => this.actions.close(),
+          openDrawer: (action, id) => this.actions.open(action, id),
+          openWorkspace: (workspace, id, focus) =>
+            this.workspaceNavigation.open(workspace, id, focus),
+          refresh: () => { void this.store.reload(); },
+          review: () => {}
+        });
+      });
+    });
+
+    effect(() => {
       const request = this.actions.current();
       const element = this.drawer()?.nativeElement;
 
@@ -198,12 +242,19 @@ export class ActionDrawer {
     )?.contact?.name ?? 'Selected prospect';
   }
 
+  navigationBusy(): boolean {
+    return !!(
+      this.store.loading() ||
+      this.contactIdentityEditor()?.loading() ||
+      this.contactResolutionEditor()?.loading() ||
+      this.messageEditor()?.busy() ||
+      this.tourEditor()?.loading() ||
+      this.milestoneEditor()?.progressEditor()?.busy()
+    );
+  }
+
   close(): void {
-    if (this.store.loading() ||
-        this.contactIdentityEditor()?.loading() ||
-        this.contactResolutionEditor()?.loading() ||
-        this.messageEditor()?.busy() ||
-        this.tourEditor()?.loading()) return;
+    if (this.navigationBusy()) return;
 
     if (this.hasUnsavedChanges() &&
         !window.confirm(

@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
+import { RestrictionReview } from '../../shared/restriction-review';
 
 import { CrmStore } from '../../core/crm-store';
 import { WorkspaceActions } from '../../core/workspace-actions';
@@ -28,7 +29,7 @@ import {
 @Component({
   selector: 'crm-contact-resolution-editor',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, RestrictionReview],
   template: `
     @if (error()) {
       <p class="error" role="alert">{{ error() }}</p>
@@ -94,6 +95,12 @@ import {
         @if (flexibleRecord(); as inspection) {
           @for (restriction of inspection.restrictions; track restriction.code) {
             <p class="warning">{{ restriction.message }}</p>
+            <crm-restriction-review
+              [engagementId]="engagementId()"
+              [stage]="record.stage"
+              [restriction]="restriction"
+              [localRefresh]="true"
+              (refreshRequested)="refresh()"/>
           }
 
           @if (operations().length) {

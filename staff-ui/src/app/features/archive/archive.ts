@@ -9,8 +9,12 @@ import {
 
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RestrictionReview } from '../../shared/restriction-review';
 
 import { WorkspaceActions } from '../../core/workspace-actions';
+import { WorkspaceNavigation } from '../../core/workspace-navigation';
+import { RestrictionNavigationRequest } from '../../core/restriction-navigation';
+import { executeRestrictionNavigation } from '../../core/restriction-navigation-executor';
 import { CrmStore } from '../../core/crm-store';
 
 import {
@@ -34,7 +38,7 @@ import { StatusChip } from '../../shared/status-chip';
 @Component({
   selector: 'crm-archive',
   standalone: true,
-  imports: [CommonModule, FormsModule, StatusChip],
+  imports: [CommonModule, FormsModule, StatusChip, RestrictionReview],
   template: `
     <nav class="tabs">
       <button [class.active]="mode() === 'active'"
@@ -190,30 +194,15 @@ import { StatusChip } from '../../shared/status-chip';
                 <article class="archive-blocker">
                   <strong>{{ reason }}</strong>
                   <p>{{ guidance(reason) }}</p>
-                  @if (isTaskRestriction(reason) &&
-                       p.stage === 'CONTACT_CAPTURED' &&
-                       store.dashboard()?.workloadActionsEnabled) {
-                    <button type="button"
-                            (click)="actions.open(
-                              'contact-resolution',p.id
-                            )">
-                      Review outstanding work
-                    </button>
-                  } @else if (isAppointmentRestriction(reason) &&
-                       store.dashboard()?.manualToursEnabled) {
-                    <button (click)="actions.open('tour',p.id)">
-                      Manage appointment
-                    </button>
-                  } @else if (isLifecycleRestriction(reason)) {
-                    <button (click)="actions.open('milestone',p.id)">
-                      Review eligible rental milestone
-                    </button>
-                  } @else {
-                    <p class="muted">
-                      This dependency requires a verified lifecycle
-                      or related-record review.
-                    </p>
-                  }
+                  <crm-restriction-review
+                    [engagementId]="p.id"
+                    [stage]="p.stage"
+                    [restriction]="reason"
+                    [standalone]="true"
+                    [localRefresh]="true"
+                    (refreshRequested)="refreshRestriction()"
+                    (resolutionRequested)="resolveRestriction($event)"/>
+
                 </article>
               }
             }
@@ -243,6 +232,14 @@ import { StatusChip } from '../../shared/status-chip';
               @if (deletionPreview(); as preview) {
                 @for (blocker of preview.blockers; track blocker) {
                   <p class="warning">{{ blocker }}</p>
+                  <crm-restriction-review
+                    [engagementId]="p.engagementId"
+                    [stage]="p.stage"
+                    [restriction]="blocker"
+                    [standalone]="true"
+                    [localRefresh]="true"
+                    (refreshRequested)="refreshRestriction()"
+                    (resolutionRequested)="resolveRestriction($event)"/>
                 }
 
                 @if (preview.executionEnabled && preview.email) {
@@ -327,6 +324,92 @@ import { StatusChip } from '../../shared/status-chip';
 export class Archive {
   readonly store = inject(CrmStore);
   readonly actions = inject(WorkspaceActions);
+  readonly navigation = inject(WorkspaceNavigation);
+
+  private navigationSequence = 0;
+
+  hasUnsavedChanges(): boolean {
+    return !!(this.reason().trim() || this.confirmed() ||
+      this.resolveConfirmed() || this.deletionText() || this.deletionConfirmed());
+  }
+
+  navigationBusy(): boolean {
+    return this.store.loading() || this.deletionBusy() || this.inspectionBusy()>0;
+  }
+
+  private readonly inspectionBusy = signal(0);
+
+  async refreshRestriction(): Promise<void> {
+    if (this.navigationBusy() || this.actions.current()) return;
+    if (this.hasUnsavedChanges() && !window.confirm('Discard unsaved archive changes?')) return;
+    const active = this.selected();
+    if (active) { await this.inspect(active); return; }
+    if (this.archivedSelection()) await this.previewDeletion();
+  }
+
+  resolveRestriction(request: RestrictionNavigationRequest): void {
+    const id = this.selected()?.id ?? this.archivedSelection()?.engagementId;
+    if (id !== request.engagementId || this.actions.current()) return;
+    // Reopening Archive would repeat the same inspection instead of resolving it.
+    if (request.kind === 'workspace' && request.destination === 'Archive') {
+      void this.refreshRestriction(); return;
+    }
+    executeRestrictionNavigation(request, {
+      busy: () => this.navigationBusy(),
+      dirty: () => this.hasUnsavedChanges(),
+      confirmDiscard: () => window.confirm('Discard unsaved archive changes?'),
+      closeDrawer: () => {
+        this.reason.set(''); this.confirmed.set(false);
+        this.resolveConfirmed.set(false); this.clearDeletion();
+      },
+      openDrawer: (action, id) => this.actions.open(action, id),
+      openWorkspace: (workspace, id, focus) => this.navigation.open(workspace, id, focus),
+      refresh: () => { void this.refreshRestriction(); },
+      review: () => {}
+    });
+  }
+
+  async inspectNavigation(engagementId: string): Promise<void> {
+    const sequence = ++this.navigationSequence;
+
+    const active = this.store.prospects().find(
+      prospect => prospect.id === engagementId
+    );
+
+    const deferred = this.store.deferredProspects().find(
+      prospect => prospect.id === engagementId
+    );
+
+    this.search.set('');
+
+    if (active || deferred) {
+      await this.changeMode(active ? 'active' : 'deferred');
+
+      if (sequence !== this.navigationSequence) return;
+
+      await this.inspect((active || deferred)!);
+      return;
+    }
+
+    await this.changeMode('archived');
+
+    if (sequence !== this.navigationSequence ||
+        this.navigation.request()?.engagementId !== engagementId ||
+        this.navigation.request()?.workspace !== 'Archive' ||
+        this.mode() !== 'archived') return;
+
+    const archived = this.archived().find(
+      prospect => prospect.engagementId === engagementId
+    );
+
+    if (archived) {
+      this.selectArchived(archived);
+    } else if (!this.error()) {
+      this.error.set(
+        'The requested prospect was not found in loaded archive records.'
+      );
+    }
+  }
 
   isLifecycleRestriction(reason: string): boolean {
     return /lifecycle|application|lease/i.test(reason);
@@ -343,6 +426,16 @@ export class Archive {
   }
 
   constructor() {
+    effect(() => {
+      const request = this.navigation.request();
+
+      if (request?.workspace !== 'Archive') return;
+
+      untracked(() => {
+        void this.inspectNavigation(request.engagementId);
+      });
+    });
+
     effect(() => {
       const dashboard = this.store.dashboard();
 
@@ -364,7 +457,7 @@ export class Archive {
           return;
         }
 
-        if (!this.actions.current()) {
+        if (!this.actions.current() && !this.hasUnsavedChanges() && !this.navigationBusy()) {
           void this.inspect(current);
         }
       });
@@ -543,6 +636,7 @@ export class Archive {
 
     if (this.mode() === 'deferred') return;
 
+    this.inspectionBusy.update(n=>n+1);
     try {
       const result =
         await this.store.api.archiveInspection(p.id);
@@ -554,6 +648,8 @@ export class Archive {
       if (sequence === this.sequence) {
         this.error.set(this.store.api.errorMessage(error));
       }
+    } finally {
+      this.inspectionBusy.update(n=>n-1);
     }
   }
 

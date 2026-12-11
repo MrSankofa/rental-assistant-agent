@@ -1,4 +1,15 @@
-import { effect } from '@angular/core';
+import {
+  computed, effect, untracked, viewChild
+} from '@angular/core';
+
+import {
+  allowWorkspaceExit
+} from './core/workspace-exit-policy';
+
+import {
+  locateWorkspaceProspect,
+  workspaceContextLabel
+} from './core/workspace-context';
 import {
   Component,
   OnInit,
@@ -44,6 +55,57 @@ export class App implements OnInit {
   readonly actions = inject(WorkspaceActions);
   readonly workspaceNavigation = inject(WorkspaceNavigation);
   readonly messageProspect = signal('');
+
+  readonly resolutionContext = computed(() => {
+    const request = this.workspaceNavigation.request();
+
+    if (!request ||
+        request.workspace !== this.workspace()) {
+      return null;
+    }
+
+    return {
+      ...request,
+      ...locateWorkspaceProspect(
+        request.engagementId,
+        this.store.prospects(),
+        this.store.deferredProspects()
+      )
+    };
+  });
+
+  readonly workspaceContextLabel = workspaceContextLabel;
+
+  readonly archiveWorkspace = viewChild(Archive);
+  readonly leaseWorkspace = viewChild(Leases);
+  readonly pipelineWorkspace = viewChild(Pipeline);
+  readonly standaloneMessageEditor = viewChild(MessageEditor);
+
+  canLeaveWorkspace(): boolean {
+    const archive = this.archiveWorkspace();
+    const leases = this.leaseWorkspace();
+    const pipeline = this.pipelineWorkspace();
+    const messages = this.standaloneMessageEditor();
+
+    return allowWorkspaceExit({
+      busy: !!(
+        this.store.loading() ||
+        archive?.navigationBusy() ||
+        leases?.busy() ||
+        pipeline?.reviewBusy() ||
+        messages?.busy()
+      ),
+      dirty: !!(
+        archive?.hasUnsavedChanges() ||
+        leases?.selected() ||
+        pipeline?.activeReview() ||
+        pipeline?.activeAssociation() ||
+        messages?.hasUnsavedChanges()
+      )
+    }, () => window.confirm(
+      'Leave this workspace and discard the current editing session?'
+    ));
+  }
 
   readonly workspace = signal('Pipeline');
   readonly drawerOpen = signal(false);
@@ -113,6 +175,13 @@ export class App implements OnInit {
   }
 
   navigate(name: string): void {
+    if (this.store.loading() || this.actions.current() ||
+        this.drawerOpen()) return;
+
+    if (name === this.workspace()) return;
+    if (!this.canLeaveWorkspace()) return;
+
+    this.workspaceNavigation.clear();
     this.workspace.set(name);
 
     document.querySelector('.workspace-content')
@@ -173,9 +242,24 @@ export class App implements OnInit {
     effect(() => {
       const request=this.workspaceNavigation.request();
 
-      if(request?.workspace==='Leases') {
-        this.workspace.set('Leases');
-      }
+      if (!request) return;
+
+      untracked(() => {
+        if (!['Pipeline', 'Tours', 'Leases', 'Archive']
+          .includes(request.workspace)) return;
+
+        const context = locateWorkspaceProspect(
+          request.engagementId,
+          this.store.prospects(),
+          this.store.deferredProspects()
+        );
+
+        this.store.selectedId.set(
+          context.prospect?.id ?? null
+        );
+
+        this.workspace.set(request.workspace);
+      });
     });
 
   }

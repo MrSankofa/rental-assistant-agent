@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
+import { RestrictionReview } from '../../shared/restriction-review';
 
 import { CrmStore } from '../../core/crm-store';
 
@@ -43,7 +44,7 @@ import {
 @Component({
   selector: 'crm-contact-identity-editor',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, RestrictionReview],
   template: `
     <p class="muted">
       Manage contact methods without creating another prospect.
@@ -317,6 +318,11 @@ import {
                         track blocker.code) {
                     <div class="warning">
                       <p>{{ blocker.message }}</p>
+                      <crm-restriction-review
+                        [engagementId]="engagementId()"
+                        [restriction]="blocker"
+                        [localRefresh]="true"
+                        (refreshRequested)="refreshRestriction()"/>
 
                       @if (canResolve(blocker.resolutionAction)) {
                         <button type="button"
@@ -640,6 +646,12 @@ export class ContactIdentityEditor {
       'refresh-dependency-review',
       'correct-primary'
     ].includes(action);
+  }
+
+  refreshRestriction(): void {
+    if (this.loading() || this.store.loading()) return;
+    if (this.hasUnsavedChanges() && !window.confirm('Discard unsaved identity changes and reload records?')) return;
+    void this.load(this.engagementId());
   }
 
   resolveBlocker(action: string): void {

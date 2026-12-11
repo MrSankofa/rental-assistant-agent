@@ -3,7 +3,8 @@ import {
   effect,
   computed,
   inject,
-  signal
+  signal,
+  untracked
 } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
@@ -24,6 +25,16 @@ interface LeaseDraft {
   standalone: true,
   imports: [FormsModule],
   template: `
+    @if (requestedApplicant(); as id) {
+      @if (selected()?.id !== id) {
+        <p class="muted" role="status">
+          The requested prospect is not selected for lease
+          preparation. Eligibility and existing lease
+          dependencies must be verified separately.
+        </p>
+      }
+    }
+
     <div class="split-workspace">
 
       <section class="surface">
@@ -147,6 +158,16 @@ export class Leases {
   readonly store = inject(CrmStore);
   readonly navigation = inject(WorkspaceNavigation);
 
+  readonly requestedApplicant = computed(() => {
+    const request = this.navigation.request();
+
+    return request?.workspace === 'Leases'
+      ? request.engagementId
+      : null;
+  });
+
+  private handledLeaseRequest: object | null = null;
+
   readonly propertyLabel = propertyLabel;
 
   readonly selected = signal<Prospect | null>(null);
@@ -178,19 +199,31 @@ export class Leases {
 
   constructor() {
     effect(() => {
-      const request=this.navigation.request();
+      const request = this.navigation.request();
 
-      if(request?.workspace!=='Leases') return;
-
-      const applicant=this.applicants().find(
-        p=>p.id===request.engagementId
-      );
-
-      if(applicant && !this.selected() && !this.busy()) {
-        this.select(applicant);
+      if (request?.workspace !== 'Leases') {
+        this.handledLeaseRequest = null;
+        return;
       }
 
-      this.navigation.request.set(null);
+      if (this.handledLeaseRequest === request ||
+          this.busy() || this.store.loading()) {
+        return;
+      }
+
+      const applicant = this.applicants().find(
+        p => p.id === request.engagementId
+      );
+
+      if (!applicant) return;
+
+      untracked(() => {
+        this.handledLeaseRequest = request;
+
+        if (this.selected()?.id !== applicant.id) {
+          this.select(applicant);
+        }
+      });
     });
   }
 

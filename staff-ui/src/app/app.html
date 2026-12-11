@@ -84,6 +84,67 @@
       <div class="loading-bar" role="status">Loading records…</div>
     }
 
+    @if (resolutionContext(); as context) {
+      <section class="surface"
+               aria-label="Selected restriction context">
+        <strong>
+          {{ context.prospect?.contact?.name ||
+             'Selected prospect' }}
+        </strong>
+
+        <p>
+          {{ workspaceContextLabel(context.lifecycle) }}
+          · #{{ context.engagementId.slice(-8).toUpperCase() }}
+        </p>
+
+        @if (context.lifecycle === 'unknown') {
+          <p class="muted">
+            This reference is not present in the current
+            active or deferred dashboard records.
+            It may require archive inspection.
+          </p>
+        }
+
+        @if (context.workspace === 'Leases' &&
+             !store.dashboard()?.leaseOwnerWorkflowEnabled) {
+          <p class="muted">
+            Lease management is not currently available.
+            No lease status or approval is implied.
+          </p>
+        }
+
+        @if (context.workspace === 'Tours' &&
+             !store.dashboard()?.manualToursEnabled) {
+          <p class="muted">
+            Manual appointment management is unavailable.
+            Review provider records in Pipeline.
+          </p>
+
+          <button type="button"
+                  [disabled]="store.loading()"
+                  (click)="workspaceNavigation.open(
+                    'Pipeline', context.engagementId, 'provider'
+                  )">
+            Review provider appointments
+          </button>
+        }
+
+        @if (context.workspace === 'Archive' &&
+             !store.dashboard()?.prospectArchiveEnabled) {
+          <p class="muted">
+            Archive management is unavailable.
+            The requested reference has been retained.
+          </p>
+        }
+
+        <button type="button"
+                [disabled]="store.loading()"
+                (click)="workspaceNavigation.clear()">
+          Clear review context
+        </button>
+      </section>
+    }
+
     @switch (workspace()) {
 
       @case ('Pipeline') {
@@ -113,6 +174,33 @@
             <p class="muted">
               Select a prospect to review recorded appointments.
             </p>
+
+            @if (resolutionContext(); as context) {
+              @if (context.lifecycle === 'active') {
+                <button type="button"
+                        [disabled]="store.loading()"
+                        (click)="actions.open(
+                          'tour', context.engagementId
+                        )">
+                  Manage selected prospect appointment
+                </button>
+              } @else {
+                <p class="muted">
+                  Appointment editing requires an eligible
+                  active prospect. Review existing records
+                  before restoring or changing this inquiry.
+                </p>
+
+                <button type="button"
+                        [disabled]="store.loading()"
+                        (click)="workspaceNavigation.open(
+                          'Pipeline', context.engagementId,
+                          'provider'
+                        )">
+                  Review provider appointment records
+                </button>
+              }
+            }
 
             <div class="tour-prospect-grid">
               @for (p of store.prospects(); track p.id) {

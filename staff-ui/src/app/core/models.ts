@@ -248,6 +248,7 @@ export interface Dashboard {
   workloadActionsEnabled?: boolean;
   contactIdentitiesEnabled?: boolean;
   tasks: StaffTask[];
+  restrictionReviewTasks?: StaffTask[];
   reminders: TourReminder[];
   ownerProspectsEnabled?: boolean;
   angularStaffEnabled?: boolean;
@@ -292,6 +293,7 @@ export interface Dashboard {
 }
 
 export interface StaffTask {
+  recordedDeliveryStatus?: string | null;
   id: string;
   engagementId?: string;
   summary: string;
