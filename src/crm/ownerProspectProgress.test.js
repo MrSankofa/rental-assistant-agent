@@ -245,3 +245,153 @@ test("rejects correction after application history exists",async()=>{
     f.run("correct-contact-captured")
   ).rejects.toHaveProperty("status",409);
 });
+
+describe("Structured flexible progression restrictions",()=>{
+
+  const {
+    CRM:ProgressCRM
+  }=require("./workflows");
+
+  const {
+    MemoryStore:ProgressMemoryStore
+  }=require("./storage");
+
+  const {
+    inspectProgress:inspectFlexibleProgress,
+    updateProgress:updateFlexibleProgress
+  }=require("./ownerProspectProgress");
+
+  const verifiedActor=
+    "staff:accounts.google.com:123456789";
+
+  async function progressFixture(){
+
+    const crm=new ProgressCRM(
+      new ProgressMemoryStore(),
+      "rental-staging"
+    );
+
+    const lead=await crm.intake({
+      name:"Fictional Flexible Progress",
+      email:"flexible-progress@example.test",
+      preferredChannel:"email",
+      domain:"rental",
+      targetId:"virginia",
+      source:"fictional-test",
+      interest:"Rental inquiry",
+      consent:{
+        recording:true,
+        email:false,
+        sms:false
+      }
+    },{origin:"staff"});
+
+    return {crm,lead};
+  }
+
+  test("completed task with uncertain delivery blocks withdrawal",async()=>{
+
+    const {crm,lead}=await progressFixture();
+
+    await crm.store.create(
+      "tasks","fictional-progress-task",{
+        id:"fictional-progress-task",
+        engagementId:lead.engagementId,
+        status:"completed",
+        delivery:{
+          status:"uncertain"
+        }
+      }
+    );
+
+    const result=await inspectFlexibleProgress(
+      crm,lead.engagementId,{
+        actor:verifiedActor
+      }
+    );
+
+    expect(result.actions)
+      .not.toContain("withdraw");
+
+    expect(result.restrictions)
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          code:"OUTSTANDING_WORK",
+          resolutionAction:
+            "review-outstanding-work"
+        })
+      ]));
+
+    await expect(updateFlexibleProgress(
+      crm,lead.engagementId,{
+        action:"withdraw",
+        expectedVersion:result.version,
+        confirmed:true,
+        reason:"Fictional withdrawal"
+      },{
+        actor:verifiedActor
+      }
+    )).rejects.toHaveProperty(
+      "status",409
+    );
+
+    expect(
+      (await crm.history(
+        lead.engagementId
+      )).stage
+    ).toBe("CONTACT_CAPTURED");
+  });
+
+  test("completed task with accepted delivery permits ordinary withdrawal",async()=>{
+
+    const {crm,lead}=await progressFixture();
+
+    await crm.store.create(
+      "tasks","fictional-progress-task",{
+        id:"fictional-progress-task",
+        engagementId:lead.engagementId,
+        status:"completed",
+        delivery:{
+          status:"accepted"
+        }
+      }
+    );
+
+    const result=await inspectFlexibleProgress(
+      crm,lead.engagementId,{
+        actor:verifiedActor
+      }
+    );
+
+    expect(result.actions)
+      .toContain("withdraw");
+
+    expect(result.restrictions)
+      .toEqual([]);
+  });
+
+  test("structured restrictions preserve legacy blocker messages",async()=>{
+
+    const {crm,lead}=await progressFixture();
+
+    await crm.store.create(
+      "tasks","fictional-progress-task",{
+        id:"fictional-progress-task",
+        engagementId:lead.engagementId,
+        status:"approved"
+      }
+    );
+
+    const result=await inspectFlexibleProgress(
+      crm,lead.engagementId,{
+        actor:verifiedActor
+      }
+    );
+
+    expect(result.blockers)
+      .toEqual(result.restrictions.map(
+        restriction=>restriction.message
+      ));
+  });
+
+});

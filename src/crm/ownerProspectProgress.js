@@ -5,6 +5,15 @@ const crypto=require("crypto");
 const {StoreConflict}=require("./storage");
 
 const {
+  readDependencyRevision
+}=require("./dependencyRevision");
+
+const {
+  unresolvedWork,
+  progressionRestrictions
+}=require("./flexibleWorkloadPolicy");
+
+const {
   validateApplicationStep,
   recordApplication
 }=require("./applicationTracking");
@@ -120,7 +129,7 @@ async function loadContext(crm,id,actor){
   );
 
   const outstandingTask=relatedTasks.some(
-    t=>!["completed","cancelled"].includes(t.status)
+    unresolvedWork
   );
 
   const leaseDependency=Boolean(
@@ -146,25 +155,17 @@ function policy(context){
   }=context;
 
   const actions=[];
-  const blockers=[];
 
-  if(activeBooking){
-    blockers.push(
-      "Resolve the existing appointment before changing rental progress."
-    );
-  }
+  const restrictions=progressionRestrictions({
+    activeBooking,
+    outstandingTask,
+    leaseDependency
+  });
 
-  if(outstandingTask){
-    blockers.push(
-      "Review outstanding tasks before withdrawing or correcting progress."
-    );
-  }
-
-  if(leaseDependency){
-    blockers.push(
-      "Existing leasing dependencies require separate review."
-    );
-  }
+  // Retain the existing string response for older clients.
+  const blockers=restrictions.map(
+    item=>item.message
+  );
 
   if(!activeBooking && !leaseDependency &&
      EARLY_STAGES.has(e.stage) && !e.application){
@@ -203,7 +204,7 @@ function policy(context){
     actions.push("correct-contact-captured");
   }
 
-  return {actions,blockers};
+  return {actions,blockers,restrictions};
 }
 
 async function inspectProgress(crm,id,{actor}={}){
@@ -241,6 +242,14 @@ async function updateProgress(
 
     throw fail(400,"Confirmed progress update and reason required");
   }
+
+  const coordinationOptions=
+    crm.store.dependencyCoordination
+      ?{
+        expectedDependencyRevision:
+          await readDependencyRevision(crm.store)
+      }
+      :{};
 
   const context=await loadContext(crm,id,actor);
 
@@ -352,7 +361,7 @@ async function updateProgress(
           }
         }
       }
-    ]);
+    ],coordinationOptions);
   }catch(error){
     if(error instanceof StoreConflict){
       throw fail(409,"Concurrent update. Reload before retrying.");

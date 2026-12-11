@@ -1,6 +1,6 @@
 "use strict";
 const {
-  isContactDeferred,
+  isDeferred,
   isRoutineContactTask
 }=require("./prospectWorkloadPolicy");
 
@@ -13,7 +13,7 @@ async function createGuardedTask(
   if(!engagementRow ||
      engagementRow.value.archivedAt ||
      (isRoutineContactTask(task) &&
-      isContactDeferred(engagementRow.value,now)) ||
+      isDeferred(engagementRow.value,now)) ||
      engagementRow.value.id!==task.engagementId){
     return false;
   }

@@ -1,6 +1,6 @@
 "use strict";
 const {
-  isContactDeferred
+  isDeferred
 }=require("./prospectWorkloadPolicy");
 const {createGuardedTask}=require("./guardedTaskCreation");
 const crypto = require("crypto");
@@ -41,8 +41,7 @@ async function generateFollowupTasks(crm, { now = new Date(), scope = crm.scope 
     results.inspected++;
     const policy = engagement.domain === "rental" ? POLICIES[engagement.stage] : null;
     const changed = time(engagement.updatedAt || engagement.createdAt);
-    const resumedAt=engagement.stage==="CONTACT_CAPTURED"
-      ?time(engagement.deferredUntil):NaN;
+    const resumedAt=time(engagement.deferredUntil);
 
     const dueAt=Math.max(
       changed+policy?.delayHours*3600000,
@@ -50,7 +49,7 @@ async function generateFollowupTasks(crm, { now = new Date(), scope = crm.scope 
     );
 
     if (engagement.archivedAt ||
-      isContactDeferred(engagement,new Date(timestamp)) ||
+      isDeferred(engagement,new Date(timestamp)) ||
       !policy || !Number.isFinite(changed) ||
       timestamp < dueAt ||
       !engagement.contactId || !engagement.id) {
@@ -63,7 +62,7 @@ async function generateFollowupTasks(crm, { now = new Date(), scope = crm.scope 
 
     if(!currentEngagement ||
        currentEngagement.value.archivedAt ||
-       isContactDeferred(
+       isDeferred(
          currentEngagement.value,new Date(timestamp)
        ) ||
        currentEngagement.value.deferredUntil!==engagement.deferredUntil ||
