@@ -629,3 +629,291 @@ test("persistent suspension rejects a non-staging CRM scope",async()=>{
   expect(f.store.commit)
     .not.toHaveBeenCalled();
 });
+
+describe("Independent suspension release boundary",()=>{
+
+  const independent={
+    ...suspensionEnv,
+    PHASE29_IDENTITY_CORRECTION_ENABLED:"false"
+  };
+
+  test("persistent suspension works with correction disabled",async()=>{
+
+    const f=await persistentFixture();
+
+    const inventory=await f.request({},{
+      method:"GET",
+      env:independent
+    });
+
+    expect(inventory.correctionControls)
+      .toMatchObject({
+        inspectionEnabled:false,
+        isolatedExecutionEnabled:false,
+        firestoreExecutionEnabled:false,
+        suspensionExecutionEnabled:true
+      });
+
+    await f.operation("suspend",{},{
+      env:independent
+    });
+
+    const row=await f.store.get(
+      "contacts",f.contactId
+    );
+
+    expect(identitySuspended(
+      row.value,"email"
+    )).toBe(true);
+  });
+
+  test("independent suspension permits restoration",async()=>{
+
+    const f=await persistentFixture();
+
+    await f.operation("suspend",{},{
+      env:independent
+    });
+
+    await f.operation("restore",{},{
+      env:independent
+    });
+
+    const row=await f.store.get(
+      "contacts",f.contactId
+    );
+
+    expect(identitySuspended(
+      row.value,"email"
+    )).toBe(false);
+  });
+
+  test.each([
+    "correct",
+    "delete-incorrect",
+    "inspect-correction"
+  ])("suspension cannot authorize %s",async action=>{
+
+    const f=await persistentFixture();
+
+    await expect(f.operation(
+      action,{},{
+        env:independent
+      }
+    )).rejects.toHaveProperty("status",404);
+
+    expect(f.store.commit)
+      .not.toHaveBeenCalled();
+  });
+
+  test("disabled suspension and correction expose no capability",async()=>{
+
+    const f=await persistentFixture();
+
+    const inventory=await f.request({},{
+      method:"GET",
+      env:{
+        ...independent,
+        PHASE29_IDENTITY_SUSPENSION_ENABLED:"false"
+      }
+    });
+
+    expect(inventory.correctionControls)
+      .toBeUndefined();
+  });
+
+  async function phoneFixture(
+    phone="+12025550100"
+  ){
+
+    const f=await persistentFixture();
+
+    const row=await f.store.get(
+      "contacts",f.contactId
+    );
+
+    await f.store.commit([{
+      operation:"replace",
+      collection:"contacts",
+      id:f.contactId,
+      expectedVersion:row.version,
+      value:{
+        ...row.value,
+        phone,
+        consent:{
+          ...row.value.consent,
+          sms:true
+        }
+      }
+    }]);
+
+    const inventory=await inspectContactIdentities(
+      f.crm,f.contactId,{actor}
+    );
+
+    const identity=inventory.identities.find(
+      identity=>
+        identity.type==="phone" &&
+        identity.primary
+    );
+
+    expect(identity).toBeDefined();
+
+    f.store.commit.mockClear();
+
+    return {
+      ...f,
+      phone,
+      phoneIdentityId:identity.id
+    };
+  }
+
+  test("fictional phone suspends independently of email",async()=>{
+
+    const f=await phoneFixture();
+
+    const before=await f.store.get(
+      "contacts",f.contactId
+    );
+
+    await f.operation("suspend",{
+      identityId:f.phoneIdentityId
+    },{
+      env:independent
+    });
+
+    const after=await f.store.get(
+      "contacts",f.contactId
+    );
+
+    expect(identitySuspended(
+      after.value,"phone"
+    )).toBe(true);
+
+    expect(identitySuspended(
+      after.value,"email"
+    )).toBe(false);
+
+    expect(after.value.email)
+      .toBe(before.value.email);
+
+    expect(after.value.phone)
+      .toBe(before.value.phone);
+
+    expect(after.value.consent)
+      .toEqual(before.value.consent);
+  });
+
+  test("fictional phone restoration preserves consent",async()=>{
+
+    const f=await phoneFixture();
+
+    const before=await f.store.get(
+      "contacts",f.contactId
+    );
+
+    await f.operation("suspend",{
+      identityId:f.phoneIdentityId
+    });
+
+    await f.operation("restore",{
+      identityId:f.phoneIdentityId
+    });
+
+    const after=await f.store.get(
+      "contacts",f.contactId
+    );
+
+    expect(identitySuspended(
+      after.value,"phone"
+    )).toBe(false);
+
+    expect(after.value.consent)
+      .toEqual(before.value.consent);
+  });
+
+  test("email and phone suspension states remain independent",async()=>{
+
+    const f=await phoneFixture();
+
+    await f.operation("suspend");
+
+    await f.operation("suspend",{
+      identityId:f.phoneIdentityId
+    });
+
+    await f.operation("restore",{
+      identityId:f.phoneIdentityId
+    });
+
+    const row=await f.store.get(
+      "contacts",f.contactId
+    );
+
+    expect(identitySuspended(
+      row.value,"email"
+    )).toBe(true);
+
+    expect(identitySuspended(
+      row.value,"phone"
+    )).toBe(false);
+  });
+
+  test("rejects phones outside approved staging range",async()=>{
+
+    const f=await phoneFixture(
+      "+13135550100"
+    );
+
+    await expect(f.operation("suspend",{
+      identityId:f.phoneIdentityId
+    })).rejects.toHaveProperty("status",409);
+
+    expect(f.store.commit)
+      .not.toHaveBeenCalled();
+  });
+
+  test("phone suspension requires current contact version",async()=>{
+
+    const f=await phoneFixture();
+
+    await expect(f.operation("suspend",{
+      identityId:f.phoneIdentityId,
+      expectedVersion:"stale"
+    })).rejects.toHaveProperty("status",409);
+
+    expect(f.store.commit)
+      .not.toHaveBeenCalled();
+  });
+
+  test("GET projects suspended phone independently",async()=>{
+
+    const f=await phoneFixture();
+
+    await f.operation("suspend",{
+      identityId:f.phoneIdentityId
+    });
+
+    const result=await f.request({},{
+      method:"GET",
+      env:independent
+    });
+
+    expect(result.identities).toContainEqual(
+      expect.objectContaining({
+        id:f.phoneIdentityId,
+        type:"phone",
+        suspended:true
+      })
+    );
+
+    expect(result.identities).toContainEqual(
+      expect.objectContaining({
+        id:f.identityId,
+        type:"email",
+        suspended:false
+      })
+    );
+  });
+
+});

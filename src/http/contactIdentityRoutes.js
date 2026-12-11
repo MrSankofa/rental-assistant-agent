@@ -26,7 +26,7 @@ function persistentSuspensionAvailable(crm,env){
   const {FirestoreStore}=require("../crm/storage");
 
   return Boolean(
-    correctionActionsEnabled(env) &&
+    identityActionsEnabled(env) &&
     env.PHASE29_IDENTITY_SUSPENSION_ENABLED==="true" &&
     env.K_SERVICE==="rental-assistant-staff-staging" &&
     env.GOOGLE_CLOUD_PROJECT==="altruistic-platform" &&
@@ -45,6 +45,28 @@ function persistentSuspensionAvailable(crm,env){
   );
 }
 
+function suspensionActionsEnabled(env){
+  return identityActionsEnabled(env) &&
+    env.PHASE29_IDENTITY_SUSPENSION_ENABLED==="true";
+}
+
+function fictionalSuspensionIdentity(identity){
+  if(!identity || identity.primary!==true ||
+     identity.retiredAt){
+    return false;
+  }
+
+  if(identity.type==="email"){
+    return /@example\.test$/i.test(identity.value);
+  }
+
+  if(identity.type==="phone"){
+    return /^\+120255501[0-9]{2}$/.test(identity.value);
+  }
+
+  return false;
+}
+
 const CORRECTION_ACTIONS=new Set([
   "inspect-correction",
   "correct",
@@ -56,7 +78,15 @@ const CORRECTION_ACTIONS=new Set([
 async function executeCorrectionAction({
   crm,env,contactId,actor,body
 }){
-  if(!correctionActionsEnabled(env)){
+  const suspensionAction=
+    body.action==="suspend" || body.action==="restore";
+
+  // Preserve legacy isolated correction acceptance.
+  // Persistent suspension has its own independent flag.
+  if(
+    !correctionActionsEnabled(env) &&
+    !(suspensionAction && suspensionActionsEnabled(env))
+  ){
     throw fail(404,"Not found");
   }
 
@@ -92,9 +122,6 @@ async function executeCorrectionAction({
 
   // Reversible suspension has its own release boundary.
   // Permanent correction and deletion remain isolated.
-  const suspensionAction=
-    body.action==="suspend" || body.action==="restore";
-
   if(!isolatedExecutionAvailable(crm) &&
      !(suspensionAction &&
        persistentSuspensionAvailable(crm,env))){
@@ -203,13 +230,10 @@ async function executeCorrectionAction({
     identity=>identity.id===body.identityId
   );
 
-  if(!selected ||
-     !selected.primary ||
-     selected.type!=="email" ||
-     !/@example\.test$/i.test(selected.value)){
+  if(!fictionalSuspensionIdentity(selected)){
     throw fail(
       409,
-      "Select a fictional primary staging email"
+      "Select a supported fictional primary staging identity"
     );
   }
 
@@ -277,7 +301,8 @@ async function executeIdentityAction({
       crm,contactId,{actor}
     );
 
-    if(!correctionActionsEnabled(env)){
+    if(!correctionActionsEnabled(env) &&
+       !suspensionActionsEnabled(env)){
       return result;
     }
 
@@ -316,8 +341,9 @@ async function executeIdentityAction({
       })),
 
       correctionControls:{
-        inspectionEnabled:true,
+        inspectionEnabled:correctionActionsEnabled(env),
         isolatedExecutionEnabled:
+          correctionActionsEnabled(env) &&
           isolatedExecutionAvailable(crm),
         firestoreExecutionEnabled:false,
         suspensionExecutionEnabled:

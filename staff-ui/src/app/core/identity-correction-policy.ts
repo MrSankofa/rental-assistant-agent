@@ -166,8 +166,16 @@ export function canExecuteSuspension(
 ): boolean {
   return (
     persistentSuspensionExecutionAvailable(inventory) &&
-    selected?.type === 'email' &&
-    /@example\.test$/i.test(selected.value) &&
+    (
+      (
+        selected?.type === 'email' &&
+        /@example\.test$/i.test(selected.value)
+      ) ||
+      (
+        selected?.type === 'phone' &&
+        /^\+120255501[0-9]{2}$/.test(selected.value)
+      )
+    ) &&
     selected?.primary === true &&
     !selected.retiredAt &&
     (

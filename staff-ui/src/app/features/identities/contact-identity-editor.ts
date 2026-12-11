@@ -112,20 +112,20 @@ import {
                 </button>
               }
 
-              @if (identity.primary &&
-                   identity.suspended !== undefined) {
-                <button type="button"
-                        [disabled]="loading() || store.loading()"
-                        (click)="selectIdentity(
-                          identity.suspended ? 'restore' : 'suspend',
-                          identity
-                        )">
-                  {{ identity.suspended
-                    ? 'Review restoration'
-                    : 'Review suspension' }}
-                </button>
-              }
             }
+          }
+
+          @if (suspensionAvailable(identity)) {
+            <button type="button"
+                    [disabled]="loading() || store.loading()"
+                    (click)="selectIdentity(
+                      identity.suspended ? 'restore' : 'suspend',
+                      identity
+                    )">
+              {{ identity.suspended
+                ? 'Review restoration'
+                : 'Review suspension' }}
+            </button>
           }
 
           @if (retireAvailable(identity)) {
@@ -182,20 +182,20 @@ import {
                 </button>
               }
 
-              @if (identity.primary &&
-                   identity.suspended !== undefined) {
-                <button type="button"
-                        [disabled]="loading() || store.loading()"
-                        (click)="selectIdentity(
-                          identity.suspended ? 'restore' : 'suspend',
-                          identity
-                        )">
-                  {{ identity.suspended
-                    ? 'Review restoration'
-                    : 'Review suspension' }}
-                </button>
-              }
             }
+          }
+
+          @if (suspensionAvailable(identity)) {
+            <button type="button"
+                    [disabled]="loading() || store.loading()"
+                    (click)="selectIdentity(
+                      identity.suspended ? 'restore' : 'suspend',
+                      identity
+                    )">
+              {{ identity.suspended
+                ? 'Review restoration'
+                : 'Review suspension' }}
+            </button>
           }
 
           @if (retireAvailable(identity)) {
@@ -502,6 +502,14 @@ export class ContactIdentityEditor {
       );
   }
 
+  suspensionAvailable(identity: ContactIdentity): boolean {
+    return canExecuteSuspension(
+      this.state(),
+      identity,
+      identity.suspended === true ? 'restore' : 'suspend'
+    );
+  }
+
   hasUnsavedChanges(): boolean {
     return !!(
       this.value().trim() ||
@@ -547,13 +555,8 @@ export class ContactIdentityEditor {
         )) return;
 
     if (isSuspensionAction(action) &&
-        (
-          !this.state()?.correctionControls?.inspectionEnabled ||
-          !identity.primary ||
-          identity.retiredAt ||
-          identity.suspended === undefined ||
-          (action === 'suspend' && identity.suspended) ||
-          (action === 'restore' && !identity.suspended)
+        !canExecuteSuspension(
+          this.state(), identity, action
         )) return;
 
     ++this.inspectionSequence;
@@ -637,8 +640,11 @@ export class ContactIdentityEditor {
     }
 
     if (action === 'review-authentication') {
-      return this.selectedIdentity()?.primary === true &&
-        this.selectedIdentity()?.suspended === false;
+      return canExecuteSuspension(
+        this.state(),
+        this.selectedIdentity(),
+        'suspend'
+      );
     }
 
     return [

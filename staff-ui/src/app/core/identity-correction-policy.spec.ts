@@ -338,3 +338,86 @@ describe('independent persistent suspension capability', () => {
     )).toBe(false);
   });
 });
+
+describe('independent fictional phone suspension', () => {
+
+  const phoneIdentity: ContactIdentity = {
+    ...identity,
+    type: 'phone',
+    value: '+12025550100',
+    primary: true,
+    suspended: false
+  };
+
+  const independent: ContactIdentityInspection = {
+    ...inventory,
+    identities: [identity, phoneIdentity],
+    correctionControls: {
+      inspectionEnabled: false,
+      isolatedExecutionEnabled: false,
+      firestoreExecutionEnabled: false,
+      suspensionExecutionEnabled: true
+    }
+  };
+
+  it('allows email suspension without correction inspection', () => {
+    expect(canExecuteSuspension(
+      independent, identity, 'suspend'
+    )).toBe(true);
+  });
+
+  it('allows approved fictional phone suspension', () => {
+    expect(canExecuteSuspension(
+      independent, phoneIdentity, 'suspend'
+    )).toBe(true);
+  });
+
+  it('allows approved fictional phone restoration', () => {
+    expect(canExecuteSuspension(
+      independent,
+      {...phoneIdentity, suspended: true},
+      'restore'
+    )).toBe(true);
+  });
+
+  it('rejects phone numbers outside staging test range', () => {
+    expect(canExecuteSuspension(
+      independent,
+      {...phoneIdentity, value: '+13135550100'},
+      'suspend'
+    )).toBe(false);
+  });
+
+  it('cannot suspend a non-primary phone', () => {
+    expect(canExecuteSuspension(
+      independent,
+      {...phoneIdentity, primary: false},
+      'suspend'
+    )).toBe(false);
+  });
+
+  it('cannot suspend an already suspended phone', () => {
+    expect(canExecuteSuspension(
+      independent,
+      {...phoneIdentity, suspended: true},
+      'suspend'
+    )).toBe(false);
+  });
+
+  it('cannot restore an unsuspended phone', () => {
+    expect(canExecuteSuspension(
+      independent, phoneIdentity, 'restore'
+    )).toBe(false);
+  });
+
+  it('does not treat suspension as correction authorization', () => {
+    expect(canExecuteCorrection(
+      independent,
+      inspection,
+      identity,
+      'correct',
+      'staging'
+    )).toBe(false);
+  });
+
+});
