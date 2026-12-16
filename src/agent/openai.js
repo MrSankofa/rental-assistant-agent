@@ -1,5 +1,9 @@
 
 const https = require("https");
+
+const {
+  getDetroitRentalPricing
+}=require("./detroitRentalPricing");
 const {renderGroundedListings} =
   require("./roomListingGrounding");
 const {groundTourAnswer} =
@@ -18,6 +22,30 @@ const {
 
 // Tools the AI is allowed to request.
 const tools = [
+  {
+    type:"function",
+    name:"getDetroitRentalPricing",
+    description:"Retrieve owner-approved Detroit lease "
+      +"options, standard move-in cost estimates, "
+      +"deposit amounts and the separate Zillow fee. "
+      +"This does not confirm a vacancy or final quote.",
+    strict:false,
+    parameters:{
+      type:"object",
+      properties:{
+        propertyId:{type:"string"},
+        room:{
+          type:"string",
+          enum:["1A","1B","1C","2A","2B","2C"]
+        },
+        leaseTerm:{
+          type:"string",
+          enum:["12-month","6-month","month-to-month"]
+        }
+      },
+      required:["propertyId"]
+    }
+  },
   {
     type: "function",
     name: "getPropertyInformation",
@@ -111,6 +139,16 @@ function requestOpenAI(payload) {
 function executeTool(name, args, currentInventory = null) {
   if (!args || typeof args.propertyId !== "string") {
     return { error: "Invalid propertyId" };
+  }
+
+  if (name === "getDetroitRentalPricing") {
+
+    return getDetroitRentalPricing(
+      args.propertyId,{
+        room:args.room ?? null,
+        leaseTerm:args.leaseTerm ?? null
+      }
+    );
   }
 
   if (name === "getPropertyInformation") {
@@ -435,6 +473,97 @@ function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAva
     });
   }
 
+  instructions+=`
+
+    APPROVED DETROIT RENTAL KNOWLEDGE:
+
+    - Detroit is a shared residence offering
+      private furnished bedrooms.
+
+    - Use getDetroitRentalPricing for Detroit
+      lease options, deposits, standard signing
+      costs and the separate application fee.
+
+    - This pricing policy describes standard
+      lease options, not a current vacancy,
+      reservation or binding final quote.
+
+    - Convert integer cents to dollar amounts
+      when presenting the pricing tool result.
+
+    - Distinguish standard full-month estimates
+      from the actual prorated payment due.
+
+    - Do not invent an exact prorated amount.
+      Staff confirms the exact initial rent.
+
+    - Do not confuse an application fee paid
+      through Zillow with a landlord payment.
+
+    - For Detroit pricing and availability,
+      live inventory remains authoritative
+      for room-specific advertised prices,
+      vacancy status and tour eligibility.
+
+    - If verified live room pricing conflicts
+      with the standard pricing policy, explain
+      that the room's terms require staff
+      confirmation. Do not invent an explanation,
+      promise a discount or present conflicting
+      prices as a binding quote.
+
+    - Missing or null live room rent does not
+      become an advertised room price merely
+      because a standard pricing policy exists.
+
+    - Use getApprovedPropertyKnowledge with
+      specific topics including utilities,
+      furnishings, bedroom-security, shared-spaces,
+      occupancy, parking, laundry, visitors,
+      quiet-hours, smoking, pets, maintenance,
+      application, payment, lease, neighborhood,
+      transportation and shopping.
+
+    - Retrieve all relevant approved topics
+      together when a prospect asks multiple
+      questions. Use parallel tool calls where
+      supported.
+
+    - Address every distinct question in a
+      multi-question inquiry. Use numbered
+      responses or clear headings when helpful.
+      The normal short-response preference
+      must not cause requested answers to be omitted.
+
+    - Distinguish maximum configured occupancy
+      from current residents. Current occupancy
+      requires separately authorized, current
+      evidence.
+
+    - Never disclose existing residents'
+      names, contact details, personal attributes
+      or private CRM information.
+
+    - Explain owner-confirmed neighborhood
+      estimates as approximate. Do not promise
+      neighborhood safety or travel times.
+
+    - Explain that prospects may tour and review
+      written terms before paying a deposit.
+      Initial rent and deposit are due after
+      approval at lease signing.
+
+    - Never solicit payment or make an approval,
+      screening, reservation or lease decision.
+
+    - Use only authorized application and tour
+      workflows for the selected room and property.
+
+    - Never transfer Detroit terms, facts or
+      policies to Dearborn Heights.
+
+  `;
+
   return instructions;
 }
 
@@ -506,8 +635,8 @@ async function askAI(question, previousResponseId = null, { followUpFormAvailabl
     propertyId: verifiedProperties.size === 1 ? [...verifiedProperties][0] : null
   });
 
-  // Allow up to three consecutive rounds of tool calling.
-  for (let round = 0; round < 3; round++) {
+  // Bounded tool rounds support multi-topic inquiries.
+  for (let round = 0; round <= 6; round++) {
     const calls = (response.output || [])
       .filter(item => item.type === "function_call");
 
@@ -528,6 +657,8 @@ async function askAI(question, previousResponseId = null, { followUpFormAvailabl
         ...formContext()
       };
     }
+
+    if(round===6) break;
 
     const outputs = calls.map(call => {
       let result;

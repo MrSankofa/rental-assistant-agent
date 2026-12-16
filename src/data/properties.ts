@@ -9,15 +9,15 @@ export const properties: Record<string, Property> = {
     zipCode: "",
 
     available: false,
-    anticipatedAvailableFrom: "2026-12-25",
+    anticipatedAvailableFrom: "2026-12-26",
     rent: null, // No active vacancy or advertised rent.
 
     bedrooms: 3,
     bathrooms: 1,
 
-    utilitiesIncluded: false,
-    parking: "Driveway and street parking available",
-    leaseTerm: "12 months",
+    utilitiesIncluded: true,
+    parking: "Free parking behind the house",
+    leaseTerm: "12 months, 6 months, or month-to-month",
 
     applicationUrl: "", // No application URL while no vacancy exists.
     applicationAvailableFrom: null,

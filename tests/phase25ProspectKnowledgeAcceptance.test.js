@@ -60,7 +60,7 @@ describe("Phase 25C prospect knowledge acceptance", () => {
 
   test("Detroit cannot receive Dearborn Heights knowledge",()=>{
     for(const topic of [
-      "garage","appliances","pets","parking","outdoor"
+      "garage","appliances","outdoor"
     ]){
       const result=executeTool(
         "getApprovedPropertyKnowledge",
@@ -70,6 +70,30 @@ describe("Phase 25C prospect knowledge acceptance", () => {
       expect(result.found).toBe(true);
       expect(result.informationAvailable).toBe(false);
       expect(result.facts).toEqual([]);
+    }
+
+    for(const topic of ["pets","parking"]){
+
+      const detroit=executeTool(
+        "getApprovedPropertyKnowledge",
+        {propertyId:"virginia",topic}
+      );
+
+      const dearborn=executeTool(
+        "getApprovedPropertyKnowledge",
+        {propertyId:"ziegler",topic}
+      );
+
+      expect(detroit.informationAvailable)
+        .toBe(true);
+
+      const dearbornValues=new Set(
+        dearborn.facts.map(f=>f.value)
+      );
+
+      expect(detroit.facts.every(
+        f=>!dearbornValues.has(f.value)
+      )).toBe(true);
     }
   });
 

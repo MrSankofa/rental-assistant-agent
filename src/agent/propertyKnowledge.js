@@ -26,7 +26,16 @@ const ALLOWED_TOPICS = new Set([
   "transportation",
   "schools",
   "shopping",
-  "parks"
+  "parks",
+  "furnishings",
+  "bedroom-security",
+  "shared-spaces",
+  "occupancy",
+  "visitors",
+  "quiet-hours",
+  "application",
+  "payment",
+  "lease"
 ]);
 
 const ALLOWED_STATUSES = new Set([

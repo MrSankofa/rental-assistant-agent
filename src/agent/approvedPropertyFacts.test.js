@@ -51,7 +51,12 @@ describe("Phase 25 owner-confirmed rental knowledge",()=>{
   });
 
   test("Detroit has no borrowed Dearborn Heights facts",()=>{
-    expect(facts.virginia).toEqual([]);
+    expect(facts.virginia.length).toBeGreaterThan(0);
+
+    expect(facts.virginia.every(
+      fact=>fact.propertyId==="virginia" &&
+        validateKnowledgeFact(fact)
+    )).toBe(true);
     expect(getApprovedPropertyKnowledge("virginia","garage")
       .informationAvailable).toBe(false);
   });
