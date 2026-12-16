@@ -124,7 +124,7 @@ function matches(type,value,expected){
   }
 }
 
-async function inspectLegacyIdentityRelease(
+async function inspectLegacyReleaseEvidence(
   crm,input
 ){
   const identity=normalized(
@@ -237,17 +237,6 @@ async function inspectLegacyIdentityRelease(
     );
   }
 
-  const registered=await crm.store.get(
-    "contactidentities",id
-  );
-
-  if(registered){
-    throw fail(
-      409,
-      "Registry ownership requires reconciliation"
-    );
-  }
-
   return {
     released:true,
     previousContactId,
@@ -257,9 +246,36 @@ async function inspectLegacyIdentityRelease(
   };
 }
 
+// Allocation still requires an unclaimed registry key.
+// Historical release evidence alone cannot authorize it.
+async function inspectLegacyIdentityRelease(crm,input){
+  const evidence=await inspectLegacyReleaseEvidence(
+    crm,input
+  );
+
+  if(!evidence.released){
+    return evidence;
+  }
+
+  const registered=await crm.store.get(
+    "contactidentities",
+    identityId(crm.scope,input)
+  );
+
+  if(registered){
+    throw fail(
+      409,
+      "Registry ownership requires reconciliation"
+    );
+  }
+
+  return evidence;
+}
+
 module.exports={
   legacyContactId,
   releasedIdentityContactId,
   buildLegacyReleaseMarker,
-  inspectLegacyIdentityRelease
+  inspectLegacyIdentityRelease,
+  inspectLegacyReleaseEvidence
 };

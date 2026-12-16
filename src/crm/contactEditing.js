@@ -115,6 +115,20 @@ async function identityWrites({
 }) {
   const writes = [];
 
+  if(next){
+    const {
+      prepareDeterministicOwnershipGuards
+    }=require("./deterministicOwnershipGuards");
+
+    writes.push(
+      ...await prepareDeterministicOwnershipGuards({
+        crm,
+        identity:{type,value:next},
+        contactId
+      })
+    );
+  }
+
   if(type==="phone"){
 
     if(previous){
@@ -190,6 +204,30 @@ async function identityWrites({
 
     if (resolved && resolved.contactId !== contactId) {
       throw fail(409, "Identity already assigned");
+    }
+
+    if(resolved?.origin==="registry"){
+
+      const row=await crm.store.get(
+        "contactidentities",id
+      );
+
+      if(!row ||
+         row.value.contactId!==contactId ||
+         row.value.revokedAt ||
+         row.value.retiredAt ||
+         row.value.matchingOnly===true ||
+         row.value.scope!==crm.scope ||
+         row.value.type!==type){
+        throw fail(409,"Identity requires reconciliation");
+      }
+
+      writes.push({
+        operation:"assertVersion",
+        collection:"contactidentities",
+        id,
+        expectedVersion:row.version
+      });
     }
 
     if (resolved?.origin !== "registry") {

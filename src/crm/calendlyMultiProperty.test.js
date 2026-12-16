@@ -93,6 +93,16 @@ function fixture(propertyId="virginia",options={}) {
     store:{
       get:jest.fn(async (collection,id)=>
         rows.get(collection+"/"+id) || null
+      ),
+      list:jest.fn(async (collection,limit=200)=>
+        [...rows.entries()]
+          .filter(([key])=>
+            key.startsWith(collection+"/")
+          )
+          .slice(0,limit)
+          .map(([,row])=>
+            JSON.parse(JSON.stringify(row.value))
+          )
       )
     }
   };
@@ -353,6 +363,135 @@ describe("Registry-aware Calendly candidates",()=>{
 
     expect(result.engagements).toEqual([]);
   });
+});
+
+describe("Authoritative Calendly candidate ownership",()=>{
+
+  test("rejects competing unindexed historical owner",
+    async()=>{
+
+      const f=fixture("virginia");
+
+      const competingId="c_"+"b".repeat(40);
+
+      f.put("contacts",competingId,{
+        id:competingId,
+        scope:SCOPE,
+        name:"Fictional Competing Prospect",
+        email:EMAIL
+      });
+
+      const result=await makeCalendlyCandidateLookup(
+        f.crm
+      )({
+        email:EMAIL,
+        propertyId:"virginia"
+      });
+
+      expect(result.contacts).toEqual([]);
+      expect(result.engagements).toEqual([]);
+
+      expect(f.crm.store.list)
+        .toHaveBeenCalledWith("contacts",1001);
+    }
+  );
+
+  test("discovers unindexed historical primary owner",
+    async()=>{
+
+      const f=fixture("virginia");
+
+      const identityKey=identityId(SCOPE,{
+        type:"email",
+        value:EMAIL
+      });
+
+      const originalGet=
+        f.crm.store.get.getMockImplementation();
+
+      f.crm.store.get.mockImplementation(
+        async (collection,id)=>{
+
+          if(collection==="contactidentities" &&
+             id===identityKey){
+            return null;
+          }
+
+          return originalGet(collection,id);
+        }
+      );
+
+      const result=await makeCalendlyCandidateLookup(
+        f.crm
+      )({
+        email:EMAIL,
+        propertyId:"virginia"
+      });
+
+      expect(result).toEqual({
+        complete:true,
+        contacts:[f.contact],
+        engagements:[f.engagement]
+      });
+
+      expect(f.crm.store.list)
+        .toHaveBeenCalledWith("contacts",1001);
+    }
+  );
+
+  test("blocks candidate association on truncated inventory",
+    async()=>{
+
+      const f=fixture("virginia");
+
+      f.crm.store.list.mockResolvedValue(
+        Array.from({length:1001},(_,index)=>({
+          id:"c_"+index.toString(16)
+            .padStart(40,"0"),
+          scope:SCOPE,
+          email:"",
+          phone:""
+        }))
+      );
+
+      const result=await makeCalendlyCandidateLookup(
+        f.crm
+      )({
+        email:EMAIL,
+        propertyId:"virginia"
+      });
+
+      expect(result.contacts).toEqual([]);
+      expect(result.engagements).toEqual([]);
+    }
+  );
+
+  test("blocks candidate association on malformed inventory",
+    async()=>{
+
+      const f=fixture("virginia");
+
+      const competingId="c_"+"b".repeat(40);
+
+      f.put("contacts",competingId,{
+        id:competingId,
+        scope:SCOPE,
+        email:"another@example.test",
+        alternateIdentities:{malformed:true}
+      });
+
+      const result=await makeCalendlyCandidateLookup(
+        f.crm
+      )({
+        email:EMAIL,
+        propertyId:"virginia"
+      });
+
+      expect(result.contacts).toEqual([]);
+      expect(result.engagements).toEqual([]);
+    }
+  );
+
 });
 
 describe("Multi-property Calendly resolver",()=>{

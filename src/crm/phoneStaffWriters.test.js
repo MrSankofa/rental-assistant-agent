@@ -336,13 +336,56 @@ describe("Coordinated staff phone claims",()=>{
       number:"2025550100"
     });
 
+    const beforeA=await getContact(crm,a);
+    const beforeB=await getContact(crm,b);
+
+    const beforeRegistry=await registryRows(
+      crm,phone
+    );
+
+    const beforeAudits=await crm.store.list(
+      "audits"
+    );
+
+    const commit=jest.spyOn(
+      crm.store,"commit"
+    );
+
     await expect(
       claim(crm,b,"2025550100")
     ).rejects.toHaveProperty("status",409);
 
-    await assertActiveOwner(
-      crm,a,phone
-    );
+    // Registry ownership remains intact, but conflicting
+    // historical ownership prevents identity resolution.
+
+    const rows=await registryRows(crm,phone);
+
+    expect(rows).toHaveLength(3);
+    expect(rows).toEqual(beforeRegistry);
+
+    for(const row of rows){
+      expect(row.value.contactId).toBe(a);
+      expect(row.value.revokedAt).toBeNull();
+    }
+
+    for(const representation of
+      phoneIdentityRepresentations(phone)){
+
+      await expect(
+        resolve(crm,representation)
+      ).rejects.toHaveProperty("status",409);
+    }
+
+    expect(await getContact(crm,a))
+      .toEqual(beforeA);
+
+    expect(await getContact(crm,b))
+      .toEqual(beforeB);
+
+    expect(await crm.store.list("audits"))
+      .toEqual(beforeAudits);
+
+    expect(commit).not.toHaveBeenCalled();
   });
 
 });

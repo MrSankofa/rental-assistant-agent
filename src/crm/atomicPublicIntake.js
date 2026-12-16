@@ -151,6 +151,18 @@ async function prepare(crm, data, actor) {
   for (const type of ["email", "phone"]) {
     if (!contact[type]) continue;
 
+    const {
+      prepareDeterministicOwnershipGuards
+    }=require("./deterministicOwnershipGuards");
+
+    identityGuards.push(
+      ...await prepareDeterministicOwnershipGuards({
+        crm,
+        identity:{type,value:contact[type]},
+        contactId
+      })
+    );
+
     if(type==="phone"){
 
       const plan=await preparePhoneOwnershipWrites({
@@ -187,6 +199,13 @@ async function prepare(crm, data, actor) {
       ) {
         throw fail();
       }
+
+      identityGuards.push({
+        operation:"assertVersion",
+        collection:"contactidentities",
+        id,
+        expectedVersion:row.version
+      });
 
       continue;
     }

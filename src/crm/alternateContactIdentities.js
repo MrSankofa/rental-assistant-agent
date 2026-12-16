@@ -112,7 +112,37 @@ async function inspectOwnership(crm,input){
     );
 
     if(legacy){
-      owners.add(legacy.value.id);
+      const {
+        inspectLegacyReleaseEvidence
+      }=require("./canonicalIdentityRelease");
+
+      const markers=legacy.value.releasedLegacyIdentities;
+
+      if(markers!==undefined &&
+         !Array.isArray(markers)){
+        throw fail(409,"Legacy release inventory requires review");
+      }
+
+      if(legacy.value.id!==legacyId(
+        crm.scope,representation.value
+      )){
+        throw fail(409,"Legacy contact requires review");
+      }
+
+      const marked=Array.isArray(markers) &&
+        markers.some(marker=>marker?.identityId===id);
+
+      if(marked){
+        const evidence=await inspectLegacyReleaseEvidence(
+          crm,representation
+        );
+
+        if(!evidence.released){
+          owners.add(legacy.value.id);
+        }
+      }else{
+        owners.add(legacy.value.id);
+      }
     }
   }
 
@@ -127,20 +157,25 @@ async function inspectOwnership(crm,input){
   }
 
   for(const contact of contacts){
-    if(!contact[identity.type]) continue;
 
-    let current;
-
-    try{
-      current=normalizeAlternateIdentity({
-        type:identity.type,
-        value:contact[identity.type]
-      });
-    }catch(_){
-      continue;
+    if(!contact ||
+       !/^c_[a-f0-9]{40}$/.test(contact.id || "") ||
+       (contact.scope && contact.scope!==crm.scope)){
+      throw fail(409,"Historical contact requires review");
     }
 
-    if(current.value===identity.value){
+    let records;
+
+    try{
+      records=recordsFor(crm,contact);
+    }catch(_){
+      throw fail(409,"Historical identity inventory requires review");
+    }
+
+    if(records.some(record=>
+      record.type===identity.type &&
+      record.value===identity.value
+    )){
       owners.add(contact.id);
     }
   }
@@ -356,28 +391,19 @@ async function registryWrites({
       value
     });
 
-    // Protect against concurrent creation of the old
-    // deterministic contact key by a legacy intake path.
-    const oldContactId=legacyId(
-      crm.scope,entry.representation.value
-    );
-
-    if(oldContactId!==contactId){
-      const legacy=await crm.store.get(
-        "contacts",oldContactId
-      );
-
-      if(legacy){
-        throw fail(409,"Legacy contact requires reconciliation");
-      }
-
-      writes.push({
-        operation:"assertAbsent",
-        collection:"contacts",
-        id:oldContactId
-      });
-    }
   }
+
+  const {
+    prepareDeterministicOwnershipGuards
+  }=require("./deterministicOwnershipGuards");
+
+  writes.push(
+    ...await prepareDeterministicOwnershipGuards({
+      crm,
+      identity:record,
+      contactId
+    })
+  );
 
   return writes;
 }

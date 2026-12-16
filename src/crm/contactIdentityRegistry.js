@@ -168,6 +168,35 @@ async function resolveExactIdentity(crm, input) {
       }
     }
 
+    if(identity.type!=="external"){
+      const {
+        legacyContactId,
+        inspectLegacyReleaseEvidence
+      }=require("./canonicalIdentityRelease");
+
+      const legacyId=legacyContactId(
+        crm.scope,identity
+      );
+
+      const legacy=await crm.store.get(
+        "contacts",legacyId
+      );
+
+      if(legacy){
+        const evidence=await inspectLegacyReleaseEvidence(
+          crm,identity
+        );
+
+        if(!evidence.released &&
+           legacyId!==registered.value.contactId){
+          throw fail(
+            409,
+            "Conflicting identity ownership"
+          );
+        }
+      }
+    }
+
     return {
       contactId: registered.value.contactId,
       origin: "registry"
@@ -268,7 +297,7 @@ async function resolveExactIdentity(crm, input) {
 // A conflicting or suspended representation blocks
 // resolution even when another representation is valid.
 
-async function resolveIdentity(crm,input){
+async function resolveIndexedIdentity(crm,input){
 
   const identity=normalizeIdentity(input);
 
@@ -314,6 +343,80 @@ async function resolveIdentity(crm,input){
   }
 
   return owners.values().next().value || null;
+}
+
+// Historical ownership is a separate check from
+// registry eligibility. Alternate-only identities
+// must not become authentication credentials.
+async function resolveIdentity(crm,input){
+
+  const identity=normalizeIdentity(input);
+
+  const indexed=await resolveIndexedIdentity(
+    crm,identity
+  );
+
+  if(identity.type==="external"){
+    return indexed;
+  }
+
+  const {
+    inspectOwnership
+  }=require("./alternateContactIdentities");
+
+  const ownership=await inspectOwnership(
+    crm,identity
+  );
+
+  if(!ownership.owner){
+    if(indexed){
+      throw fail(409,"Identity ownership requires review");
+    }
+
+    return null;
+  }
+
+  if(indexed &&
+     indexed.contactId!==ownership.owner){
+    throw fail(409,"Conflicting identity ownership");
+  }
+
+  const row=await crm.store.get(
+    "contacts",ownership.owner
+  );
+
+  if(!row ||
+     row.value.id!==ownership.owner ||
+     row.value.archivedAt ||
+     (row.value.scope &&
+      row.value.scope!==crm.scope) ||
+     identitySuspended(row.value,identity.type)){
+    throw fail(409,"Identity contact unavailable");
+  }
+
+  let matches=false;
+
+  try{
+    const {
+      normalizeAlternateIdentity
+    }=require("./alternateIdentityPolicy");
+
+    matches=normalizeAlternateIdentity({
+      type:identity.type,
+      value:row.value[identity.type]
+    }).value===ownership.identity.value;
+  }catch(_){
+    matches=false;
+  }
+
+  if(!matches){
+    throw fail(409,"Identity requires reconciliation");
+  }
+
+  return indexed || {
+    contactId:ownership.owner,
+    origin:"legacy"
+  };
 }
 
 // This is an internal staff-only primitive.
@@ -410,6 +513,17 @@ async function claimIdentity(
     return {contactId,created:false};
   }
 
+  const {
+    prepareDeterministicOwnershipGuards
+  }=require("./deterministicOwnershipGuards");
+
+  const deterministicGuards=
+    await prepareDeterministicOwnershipGuards({
+      crm,
+      identity,
+      contactId
+    });
+
   const auditId = crypto
     .randomBytes(16)
     .toString("hex");
@@ -423,6 +537,7 @@ async function claimIdentity(
         expectedVersion:contact.version,
         value:contact.value
       },
+      ...deterministicGuards,
       ...(phonePlan
         ?[
           ...phonePlan.writes,

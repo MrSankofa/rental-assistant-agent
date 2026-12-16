@@ -327,6 +327,18 @@ async function prepareIntake(crm, prospect, actor) {
 
   for (const identity of identities) {
 
+    const {
+      prepareDeterministicOwnershipGuards
+    }=require("./deterministicOwnershipGuards");
+
+    identityGuards.push(
+      ...await prepareDeterministicOwnershipGuards({
+        crm,
+        identity:identity,
+        contactId
+      })
+    );
+
     if(identity.type==="phone"){
 
       const plan=await preparePhoneOwnershipWrites({
@@ -360,6 +372,13 @@ async function prepareIntake(crm, prospect, actor) {
       ) {
         throw fail(409, "Identity requires reconciliation");
       }
+
+      identityGuards.push({
+        operation:"assertVersion",
+        collection:"contactidentities",
+        id,
+        expectedVersion:row.version
+      });
 
       continue;
     }
