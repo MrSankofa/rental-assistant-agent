@@ -5,6 +5,10 @@ const {
 }=require("./storage");
 
 const {
+  serviceCorrectionAvailable
+}=require("./identityCorrectionExecution");
+
+const {
   authorize,
   loadContact,
   recordsFor
@@ -176,7 +180,7 @@ async function executeIdentityCorrection(
   // Firestore until its writer coordination and
   // dependency coverage are established.
 
-  if(!isolatedExecutionAvailable(crm)){
+  if(!serviceCorrectionAvailable(crm)){
     throw fail(
       409,
       "Coordinated identity correction is not released for this database"

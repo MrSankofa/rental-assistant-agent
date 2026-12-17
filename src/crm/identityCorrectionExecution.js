@@ -28,7 +28,25 @@ function isolatedCorrectionAvailable(crm){
   );
 }
 
+function serviceCorrectionAvailable(crm){
+
+  if(!isolatedCorrectionAvailable(crm)){
+    return false;
+  }
+
+  if(crm.store instanceof MemoryStore){
+    return true;
+  }
+
+  return (
+    managedIntegrationCorrectionAvailable(crm) &&
+    crm.store.dependencyCoordination===true &&
+    crm.store.authenticationGenerationCoordination===true
+  );
+}
+
 module.exports={
+  serviceCorrectionAvailable,
   managedIntegrationCorrectionAvailable,
   isolatedCorrectionAvailable
 };

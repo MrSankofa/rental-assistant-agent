@@ -37,8 +37,8 @@ const {
 }=require("./identityCorrectionPolicy");
 
 const {
-  inspectIdentityDependencyRecords
-}=require("./identityCorrectionDependencies");
+  correctionTransactionEvidence
+}=require("./correctionTransactionEvidence");
 
 const fail=(status,message)=>
   Object.assign(Error(message),{status});
@@ -193,26 +193,38 @@ async function correctPrimaryIdentity(
     );
   }
 
-  const evidence=await inspectIdentityDependencyRecords(
-    crm,contactId,selected,{now}
-  );
+  const transactionEvidence=
+    await correctionTransactionEvidence(
+      crm,contactId,selected,{now}
+    );
 
-  if(
-    evidence.ownershipConflict ||
-    evidence.activeAuthentication ||
-    evidence.unresolvedDelivery ||
-    evidence.activeAppointmentDependency ||
-    evidence.historicalUsage ||
-    evidence.observations.some(
-      observation=>
-        observation.code!==
-          "EXECUTION_COVERAGE_NOT_ESTABLISHED"
-    )
-  ){
+  if(!transactionEvidence.allowed){
+
     throw fail(
       409,
-      "Primary identity dependencies require reconciliation"
+      "Identity dependencies require reconciliation"
     );
+  }
+
+  if(crm.store.dependencyCoordination){
+
+    const early=
+      coordinationOptions.expectedDependencyRevision;
+
+    const inspected=
+      transactionEvidence.coordinationOptions
+        .expectedDependencyRevision;
+
+    if(!early ||
+       !inspected ||
+       early.version!==inspected.version ||
+       early.value.revision!==inspected.value.revision){
+
+      throw fail(
+        409,
+        "Concurrent identity change; refresh and retry"
+      );
+    }
   }
 
   // Incomplete global coverage is permitted only
