@@ -6,6 +6,8 @@ const {
 }=require("./detroitRentalPricing");
 const {renderGroundedListings} =
   require("./roomListingGrounding");
+const {renderFinancialResponse} =
+  require("./financialResponseGrounding");
 const {groundTourAnswer} =
   require("./schedulingIntent");
 const {projectProperty} =
@@ -675,12 +677,19 @@ async function askAI(question, previousResponseId = null, { followUpFormAvailabl
       return {
         answer: renderGroundedListings({
           question,
-          answer: groundTourAnswer({
+          answer: renderFinancialResponse({
             question,
-            answer: extractAnswer(response) ||
-              "No response generated.",
+            answer: groundTourAnswer({
+              question,
+              answer: extractAnswer(response) ||
+                "No response generated.",
+              inventory:currentInventory,
+              followUpFormAvailable
+            }),
             inventory:currentInventory,
-            followUpFormAvailable
+            verifiedProspect,
+            followUpFormAvailable,
+            verifiedPropertyIds:[...verifiedProperties]
           }),
           inventory: currentInventory
         }),
