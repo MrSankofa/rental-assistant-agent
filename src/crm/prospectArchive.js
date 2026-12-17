@@ -152,11 +152,35 @@ async function archiveBlockers(
     );
   }
 
-  // Initial release does not archive engagements
-  // containing application or lease workflow records.
-  if(engagement.application ||
-     engagement.handoff ||
-     engagement.parallelMoveIn){
+  // Withdrawal closes application pursuit, not its
+  // historical records. Only recognized pre-approval
+  // application history with withdrawal evidence is
+  // eligible for this archive exception.
+  const historicalWithdrawnApplication=Boolean(
+    engagement.stage==="WITHDRAWN" &&
+    engagement.application &&
+    ["invited","received","under-review"].includes(
+      engagement.application.status
+    ) &&
+    typeof engagement.withdrawnAt==="string" &&
+    Number.isFinite(Date.parse(engagement.withdrawnAt)) &&
+    typeof engagement.withdrawalReason==="string" &&
+    engagement.withdrawalReason.trim().length>=3 &&
+    Array.isArray(engagement.history) &&
+    engagement.history.some(item=>
+      item.stage==="WITHDRAWN" &&
+      item.operation==="withdraw" &&
+      item.at===engagement.withdrawnAt &&
+      item.evidence===engagement.withdrawalReason
+    )
+  );
+
+  if(
+    (engagement.application &&
+     !historicalWithdrawnApplication) ||
+    engagement.handoff ||
+    engagement.parallelMoveIn
+  ){
     blockers.push(
       "Application or lease history requires review"
     );

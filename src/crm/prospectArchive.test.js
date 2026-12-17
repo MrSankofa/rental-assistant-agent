@@ -420,3 +420,287 @@ test("archive does not change contact consent",async()=>{
 
   expect(after).toEqual(before);
 });
+
+
+describe("Phase 29 withdrawn application archival",()=>{
+
+  async function withdrawnFixture(
+    applicationStatus="received",
+    scope="rental-staging"
+  ){
+
+    const f=await fixture(scope);
+
+    const {
+      updateProgress
+    }=require("./ownerProspectProgress");
+
+    async function progress(action,details={}){
+
+      const row=await f.crm.store.get(
+        "engagements",f.lead.engagementId
+      );
+
+      return updateProgress(
+        f.crm,f.lead.engagementId,{
+          action,
+          expectedVersion:row.version,
+          confirmed:true,
+          reason:"Fictional archive regression",
+          ...details
+        },{actor,now}
+      );
+    }
+
+    await progress("application-invited",{
+      applicationUrl:"https://example.test/apply",
+      externalDeliveryConfirmed:true
+    });
+
+    if(applicationStatus!=="invited"){
+
+      await progress("application-received",{
+        submissionReference:"FICTIONAL-P29-001"
+      });
+    }
+
+    if(applicationStatus==="under-review"){
+
+      await progress("application-review");
+    }
+
+    await progress("withdraw");
+
+    return f;
+  }
+
+  test.each([
+    ["rental-staging","invited"],
+    ["rental-staging","received"],
+    ["rental-staging","under-review"],
+    ["rental-live","invited"],
+    ["rental-live","received"],
+    ["rental-live","under-review"]
+  ])(
+    "archives withdrawn %s application %s while preserving history",
+    async(scope,status)=>{
+
+      const f=await withdrawnFixture(status,scope);
+
+      const original=await f.crm.history(
+        f.lead.engagementId
+      );
+
+      expect(original.stage).toBe("WITHDRAWN");
+      expect(original.application.status).toBe(status);
+
+      const inspection=await inspectArchive(
+        f.crm,f.lead.engagementId,{actor}
+      );
+
+      expect(inspection.canArchive).toBe(true);
+
+      const archived=await f.change();
+
+      expect(archived.archived).toBe(true);
+
+      const archivedRecord=await f.crm.history(
+        f.lead.engagementId
+      );
+
+      expect(archivedRecord.stage).toBe("WITHDRAWN");
+
+      expect(archivedRecord.application)
+        .toEqual(original.application);
+
+      expect(archivedRecord.history)
+        .toEqual(original.history);
+
+      expect(archivedRecord.withdrawnAt)
+        .toBe(original.withdrawnAt);
+
+      expect(archivedRecord.withdrawalReason)
+        .toBe(original.withdrawalReason);
+
+      const restored=await f.change("restore");
+
+      expect(restored.archived).toBe(false);
+
+      const restoredRecord=await f.crm.history(
+        f.lead.engagementId
+      );
+
+      expect(restoredRecord.stage).toBe("WITHDRAWN");
+
+      expect(restoredRecord.application)
+        .toEqual(original.application);
+
+      expect(restoredRecord.history)
+        .toEqual(original.history);
+    }
+  );
+
+  test.each(["handoff","parallelMoveIn"])(
+    "withdrawal does not bypass protected %s",
+    async(field)=>{
+
+      const f=await withdrawnFixture();
+
+      const row=await f.crm.store.get(
+        "engagements",f.lead.engagementId
+      );
+
+      await f.crm.store.replace(
+        "engagements",f.lead.engagementId,{
+          ...row.value,
+          [field]:{status:"active"}
+        },row.version
+      );
+
+      expect((await inspectArchive(
+        f.crm,f.lead.engagementId,{actor}
+      )).canArchive).toBe(false);
+
+      await expect(f.change())
+        .rejects.toHaveProperty("status",409);
+    }
+  );
+
+  test.each([
+    "lease-owner-drafts",
+    "lease-owner-draft-approvals"
+  ])(
+    "withdrawn application retains protection for %s",
+    async(collection)=>{
+
+      const f=await withdrawnFixture();
+
+      await f.crm.store.create(
+        collection,"fictional-withdrawn-lease",{
+          engagementId:f.lead.engagementId
+        }
+      );
+
+      await expect(f.change())
+        .rejects.toHaveProperty("status",409);
+    }
+  );
+
+  test(
+    "withdrawn application with active booking remains protected",
+    async()=>{
+
+      const f=await withdrawnFixture();
+
+      await f.crm.store.create(
+        "bookings","fictional-withdrawn-booking",{
+          id:"fictional-withdrawn-booking",
+          engagementId:f.lead.engagementId,
+          status:"pending-review"
+        }
+      );
+
+      await expect(f.change())
+        .rejects.toHaveProperty("status",409);
+    }
+  );
+
+  test.each(["reserved","uncertain","unknown"])(
+    "withdrawn application retains delivery protection: %s",
+    async(status)=>{
+
+      const f=await withdrawnFixture();
+
+      await f.crm.store.create(
+        "tasks","fictional-withdrawn-task",{
+          id:"fictional-withdrawn-task",
+          engagementId:f.lead.engagementId,
+          status:"cancelled",
+          delivery:{status}
+        }
+      );
+
+      await expect(f.change())
+        .rejects.toHaveProperty("status",409);
+    }
+  );
+
+  test(
+    "unavailable lease inventory prevents archival",
+    async()=>{
+
+      const f=await withdrawnFixture();
+
+      const list=f.crm.store.list.bind(f.crm.store);
+
+      f.crm.store.list=async(collection,...args)=>{
+
+        if(collection==="lease-owner-drafts"){
+
+          throw new Error("Inventory unavailable");
+        }
+
+        return list(collection,...args);
+      };
+
+      await expect(f.change()).rejects.toThrow();
+
+      const record=await f.crm.store.get(
+        "engagements",f.lead.engagementId
+      );
+
+      expect(record.value.archivedAt).toBeFalsy();
+    }
+  );
+
+  test.each(["approved","unknown",null])(
+    "unrecognized or protected application status remains blocked: %s",
+    async(status)=>{
+
+      const f=await withdrawnFixture();
+
+      const row=await f.crm.store.get(
+        "engagements",f.lead.engagementId
+      );
+
+      await f.crm.store.replace(
+        "engagements",f.lead.engagementId,{
+          ...row.value,
+          application:{
+            ...row.value.application,
+            status
+          }
+        },row.version
+      );
+
+      await expect(f.change())
+        .rejects.toHaveProperty("status",409);
+    }
+  );
+
+  test(
+    "withdrawn stage without withdrawal evidence remains blocked",
+    async()=>{
+
+      const f=await withdrawnFixture();
+
+      const row=await f.crm.store.get(
+        "engagements",f.lead.engagementId
+      );
+
+      const updated={...row.value};
+
+      delete updated.withdrawnAt;
+      delete updated.withdrawalReason;
+
+      await f.crm.store.replace(
+        "engagements",f.lead.engagementId,
+        updated,row.version
+      );
+
+      await expect(f.change())
+        .rejects.toHaveProperty("status",409);
+    }
+  );
+
+});
