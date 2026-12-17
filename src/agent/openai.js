@@ -492,8 +492,18 @@ function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAva
       including pricing questions embedded in broad inquiries.
     - When the prospect has not selected a lease term, request
       all approved lease options rather than guessing one.
-    - The current standard pricing applies equally across
-      all Detroit rooms.
+    - Detroit lease pricing is room-specific.
+    - Use the room-specific pricing catalog when comparing
+      multiple rooms or when no specific room is selected.
+    - For a specific room, request its individual pricing.
+    - Preserve the room identity alongside each lease option.
+    - Never infer pricing for unconfirmed rooms or offer
+      a lease term not returned for the requested room.
+    - If the tool returns found:false for a requested room,
+      explain the unavailable or unconfirmed information
+      without substituting another room's prices.
+    - Do not assume every Detroit room has identical prices
+      or identical available lease terms.
     - Do not use offering monthlyRent to override Detroit lease-term pricing.
     - Live rental inventory remains authoritative for current
       vacancies, move-in dates and verified listing links.

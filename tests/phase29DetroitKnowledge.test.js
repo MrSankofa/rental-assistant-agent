@@ -142,7 +142,7 @@ describe("Phase 29 Detroit prospect knowledge",()=>{
       "getDetroitRentalPricing",
       {
         propertyId:"virginia",
-        room:"2B",
+        room:"2A",
         leaseTerm:"6-month"
       }
     );
@@ -340,20 +340,22 @@ describe("Phase 29 authoritative pricing precedence",()=>{
       .toBe(700);
 
     expect(pricing.options.map(o=>o.monthlyRentCents))
-      .toEqual([60000,65000,70000]);
+      .toEqual([70000,82500]);
 
     expect(pricing.availabilityConfirmed).toBe(false);
 
     expect(pricing.applicationFeeCents).toBe(4000);
   });
 
-  test("all Detroit rooms share the approved standard pricing",()=>{
+  test("Detroit rooms retain their approved individual pricing",()=>{
 
-    const expected=[89000,94000,89000];
+    const expected={
+      "1A":[89000,94000,89000],
+      "2A":[89000,94000,89000],
+      "2B":[99000,101500]
+    };
 
-    for(const room of [
-      "1A","1B","1C","2A","2B","2C"
-    ]){
+    for(const [room,totals] of Object.entries(expected)){
 
       const result=executeTool(
         "getDetroitRentalPricing",
@@ -362,8 +364,57 @@ describe("Phase 29 authoritative pricing precedence",()=>{
 
       expect(result.options.map(
         o=>o.standardInitialExpenditureCents
-      )).toEqual(expected);
+      )).toEqual(totals);
     }
+
+    for(const room of ["1B","1C","2C"]){
+
+      expect(executeTool(
+        "getDetroitRentalPricing",
+        {propertyId:"virginia",room}
+      ).found).toBe(false);
+    }
+  });
+
+});
+
+describe("Phase 29 room-specific agent instructions",()=>{
+
+  test("agent must distinguish Detroit room pricing",()=>{
+
+    const instructions=buildInstructions({
+      currentInventory:null
+    });
+
+    expect(instructions).toContain(
+      "Detroit lease pricing is room-specific."
+    );
+
+    expect(instructions).not.toContain(
+      "all Detroit rooms."
+    );
+  });
+
+  test("agent must use the room catalog for comparisons",()=>{
+
+    const instructions=buildInstructions({
+      currentInventory:[]
+    });
+
+    expect(instructions).toContain(
+      "Use the room-specific pricing catalog"
+    );
+  });
+
+  test("agent must not infer unsupported lease options",()=>{
+
+    const instructions=buildInstructions({
+      currentInventory:[]
+    });
+
+    expect(instructions).toContain(
+      "Never infer pricing for unconfirmed rooms"
+    );
   });
 
 });
