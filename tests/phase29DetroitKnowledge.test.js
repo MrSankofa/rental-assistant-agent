@@ -247,3 +247,123 @@ describe("Phase 29 Detroit prospect knowledge",()=>{
     expect(result.found).toBe(false);
   });
 });
+
+
+describe("Phase 29 authoritative pricing precedence",()=>{
+
+  test.each([null,[],[
+    {
+      propertyId:"virginia",
+      offeringId:"fictional-2b",
+      label:"Room 2B",
+      monthlyRent:700,
+      moveInStatus:"upcoming",
+      availableFrom:"2026-12-26",
+      acceptingTourRequests:true,
+      acceptingApplications:false
+    }
+  ]])(
+    "Detroit pricing authority remains explicit with inventory %j",
+    currentInventory=>{
+
+      const instructions=buildInstructions({
+        currentInventory
+      });
+
+      expect(instructions).toContain(
+        "Detroit pricing authority: getDetroitRentalPricing."
+      );
+    }
+  );
+
+  test("broad inquiries require Detroit pricing retrieval",()=>{
+
+    const instructions=buildInstructions({
+      currentInventory:null
+    });
+
+    expect(instructions).toContain(
+      "including pricing questions embedded in broad inquiries"
+    );
+  });
+
+  test("inventory rent cannot override Detroit lease options",()=>{
+
+    const instructions=buildInstructions({
+      currentInventory:[]
+    });
+
+    expect(instructions).toContain(
+      "Do not use offering monthlyRent to override Detroit lease-term pricing."
+    );
+  });
+
+  test("general property guidance does not conflict with Detroit pricing",()=>{
+
+    const instructions=buildInstructions({
+      currentInventory:null
+    });
+
+    expect(instructions).not.toContain(
+      "Use the canonical getPropertyInformation tool for rent,"
+    );
+  });
+
+  test("pricing and vacancy authorities remain independent",()=>{
+
+    const inventory=[
+      {
+        propertyId:"virginia",
+        offeringId:"fictional-2b",
+        label:"Room 2B",
+        monthlyRent:700,
+        moveInStatus:"upcoming",
+        availableFrom:"2026-12-26",
+        acceptingTourRequests:true,
+        acceptingApplications:false
+      }
+    ];
+
+    const property=executeTool(
+      "getPropertyInformation",
+      {propertyId:"virginia"},
+      inventory
+    );
+
+    const pricing=executeTool(
+      "getDetroitRentalPricing",
+      {propertyId:"virginia",room:"2B"},
+      inventory
+    );
+
+    expect(property.property.offerings[0].monthlyRent)
+      .toBe(700);
+
+    expect(pricing.options.map(o=>o.monthlyRentCents))
+      .toEqual([60000,65000,70000]);
+
+    expect(pricing.availabilityConfirmed).toBe(false);
+
+    expect(pricing.applicationFeeCents).toBe(4000);
+  });
+
+  test("all Detroit rooms share the approved standard pricing",()=>{
+
+    const expected=[89000,94000,89000];
+
+    for(const room of [
+      "1A","1B","1C","2A","2B","2C"
+    ]){
+
+      const result=executeTool(
+        "getDetroitRentalPricing",
+        {propertyId:"virginia",room}
+      );
+
+      expect(result.options.map(
+        o=>o.standardInitialExpenditureCents
+      )).toEqual(expected);
+    }
+  });
+
+});

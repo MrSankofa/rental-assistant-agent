@@ -258,8 +258,12 @@ function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAva
     - Use getApprovedPropertyKnowledge for detailed questions about
       garage equipment, appliances, laundry, heating, cooling,
       pets, parking, utilities, maintenance and local amenities.
-    - Use the canonical getPropertyInformation tool for rent,
-      bedrooms, bathrooms, availability, lease terms and tour links.
+    - Use getPropertyInformation for bedrooms, bathrooms,
+      current availability and verified tour or application links.
+    - For properties other than Detroit, use the applicable
+      canonical property information for rent and lease terms.
+    - Detroit rent, lease options, deposits and application fees
+      must follow the dedicated Detroit pricing authority.
     - Only describe supplementary facts returned as verified.
     - An empty supplemental result means no approved answer
       is available for that topic.
@@ -480,9 +484,26 @@ function buildInstructions({ followUpFormAvailable = false, guidedShowingFormAva
     - Detroit is a shared residence offering
       private furnished bedrooms.
 
+    - Detroit pricing authority: getDetroitRentalPricing.
     - Use getDetroitRentalPricing for Detroit
       lease options, deposits, standard signing
       costs and the separate application fee.
+    - Retrieve this tool whenever Detroit pricing is requested,
+      including pricing questions embedded in broad inquiries.
+    - When the prospect has not selected a lease term, request
+      all approved lease options rather than guessing one.
+    - The current standard pricing applies equally across
+      all Detroit rooms.
+    - Do not use offering monthlyRent to override Detroit lease-term pricing.
+    - Live rental inventory remains authoritative for current
+      vacancies, move-in dates and verified listing links.
+    - Pricing policy does not establish actual availability.
+    - If current inventory and standard pricing appear to conflict,
+      explain the distinction and escalate any unresolved discrepancy.
+    - Present the monthly rent, deposit, separate application
+      fee and applicable total without combining different terms.
+    - Do not count the application fee twice or include it in
+      the amount payable to the landlord at lease signing.
 
     - This pricing policy describes standard
       lease options, not a current vacancy,
