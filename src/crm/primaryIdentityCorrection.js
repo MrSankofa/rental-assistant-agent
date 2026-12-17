@@ -7,7 +7,7 @@ const {
 }=require("./storage");
 
 const {
-  isolatedCorrectionAvailable
+  serviceCorrectionAvailable
 }=require("./identityCorrectionExecution");
 
 const {
@@ -47,7 +47,7 @@ async function correctPrimaryIdentity(
   crm,
   contactId,
   input,
-  {actor,now=new Date()}={}
+  {actor,now=new Date(),env=process.env}={}
 ){
   authorize(crm,actor);
 
@@ -56,7 +56,7 @@ async function correctPrimaryIdentity(
   // database are supported. Application databases
   // remain protected.
 
-  if(!isolatedCorrectionAvailable(crm)){
+  if(!serviceCorrectionAvailable(crm,{actor,env})){
     throw fail(
       409,
       "Coordinated primary correction is not released"
@@ -195,7 +195,7 @@ async function correctPrimaryIdentity(
 
   const transactionEvidence=
     await correctionTransactionEvidence(
-      crm,contactId,selected,{now}
+      crm,contactId,selected,{now,actor,env}
     );
 
   if(!transactionEvidence.allowed){

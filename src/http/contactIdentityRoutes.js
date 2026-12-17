@@ -9,6 +9,10 @@ const {
   validateIdentityOperation
 }=require("../crm/alternateIdentityPolicy");
 
+const {
+  applicationCorrectionAvailable
+}=require("../crm/identityCorrectionExecution");
+
 const fail=(status,message)=>
   Object.assign(Error(message),{status});
 
@@ -48,6 +52,22 @@ function persistentSuspensionAvailable(crm,env){
 function suspensionActionsEnabled(env){
   return identityActionsEnabled(env) &&
     env.PHASE29_IDENTITY_SUSPENSION_ENABLED==="true";
+}
+
+function fictionalCorrectionIdentity(identity){
+  if(!identity || identity.retiredAt){
+    return false;
+  }
+
+  if(identity.type==="email"){
+    return /@example\.test$/i.test(identity.value);
+  }
+
+  if(identity.type==="phone"){
+    return /^\+120255501[0-9]{2}$/.test(identity.value);
+  }
+
+  return false;
 }
 
 function fictionalSuspensionIdentity(identity){
@@ -116,15 +136,19 @@ async function executeCorrectionAction({
       crm,contactId,{
         action:body.correctionAction,
         identityId:body.identityId
-      },{actor}
+      },{actor,env}
     );
   }
 
   // Reversible suspension has its own release boundary.
   // Permanent correction and deletion remain isolated.
+  const application=
+    applicationCorrectionAvailable(crm,{actor,env});
+
   if(!isolatedExecutionAvailable(crm) &&
      !(suspensionAction &&
-       persistentSuspensionAvailable(crm,env))){
+       persistentSuspensionAvailable(crm,env)) &&
+     !(!suspensionAction && application)){
     throw fail(
       409,
       "Coordinated identity correction is not released for this database"
@@ -162,11 +186,11 @@ async function executeCorrectionAction({
       throw fail(404,"Contact identity unavailable");
     }
 
-    if(selected.type!=="email" ||
-       !/@example\.test$/i.test(selected.value)){
+    if(crm.scope==="rental-staging" &&
+       !fictionalCorrectionIdentity(selected)){
       throw fail(
         400,
-        "Select a fictional staging email"
+        "Select a supported fictional staging identity"
       );
     }
 
@@ -176,16 +200,17 @@ async function executeCorrectionAction({
         value:body.value
       });
 
-      if(!/@example\.test$/i.test(replacement.value)){
+      if(crm.scope==="rental-staging" &&
+         !fictionalCorrectionIdentity(replacement)){
         throw fail(
           400,
-          "Use a fictional example.test email"
+          "Use a supported fictional replacement identity"
         );
       }
     }
 
     return executeIdentityCorrection(
-      crm,contactId,body,{actor}
+      crm,contactId,body,{actor,env}
     );
   }
 
@@ -345,7 +370,8 @@ async function executeIdentityAction({
         isolatedExecutionEnabled:
           correctionActionsEnabled(env) &&
           isolatedExecutionAvailable(crm),
-        firestoreExecutionEnabled:false,
+        firestoreExecutionEnabled:
+          applicationCorrectionAvailable(crm,{actor,env}),
         suspensionExecutionEnabled:
           persistentSuspensionAvailable(crm,env)
       }

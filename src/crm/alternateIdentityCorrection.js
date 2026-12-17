@@ -7,7 +7,7 @@ const {
 }=require("./storage");
 
 const {
-  isolatedCorrectionAvailable
+  serviceCorrectionAvailable
 }=require("./identityCorrectionExecution");
 
 const {
@@ -43,7 +43,7 @@ async function correctUnusedAlternateIdentity(
   crm,
   contactId,
   input,
-  {actor,now=new Date()}={}
+  {actor,now=new Date(),env=process.env}={}
 ){
   authorize(crm,actor);
 
@@ -51,7 +51,7 @@ async function correctUnusedAlternateIdentity(
   // The dedicated integration database is supported;
   // deployed staging and production remain blocked.
 
-  if(!isolatedCorrectionAvailable(crm)){
+  if(!serviceCorrectionAvailable(crm,{actor,env})){
     throw fail(
       409,
       "Coordinated identity correction is not released"
@@ -180,7 +180,7 @@ async function correctUnusedAlternateIdentity(
 
   const transactionEvidence=
     await correctionTransactionEvidence(
-      crm,contactId,selected,{now}
+      crm,contactId,selected,{now,actor,env}
     );
 
   if(!transactionEvidence.allowed){

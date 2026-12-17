@@ -5,7 +5,9 @@ const {
 }=require("./storage");
 
 const {
-  isolatedCorrectionAvailable
+  isolatedCorrectionAvailable,
+  applicationCorrectionAvailable,
+  serviceCorrectionAvailable
 }=require("./identityCorrectionExecution");
 
 const {
@@ -33,10 +35,13 @@ function dependenciesClear(evidence){
 }
 
 async function correctionTransactionEvidence(
-  crm,contactId,identity,{now=new Date()}={}
+  crm,contactId,identity,{now=new Date(),actor,env=process.env}={}
 ){
 
-  if(!isolatedCorrectionAvailable(crm)){
+  const application=
+    applicationCorrectionAvailable(crm,{actor,env});
+
+  if(!serviceCorrectionAvailable(crm,{actor,env})){
 
     return {
       allowed:false,
@@ -61,7 +66,11 @@ async function correctionTransactionEvidence(
       evidence.coordination.stable &&
       evidence.coordination.localInventoryComplete &&
       evidence.coordination.expectedDependencyRevision &&
-      dependenciesClear(evidence)
+      dependenciesClear(evidence) &&
+      (
+        !application ||
+        applicationCorrectionAvailable(crm,{actor,env})
+      )
     );
 
     return {

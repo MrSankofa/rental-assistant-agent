@@ -5,7 +5,8 @@ const {
 }=require("./storage");
 
 const {
-  serviceCorrectionAvailable
+  serviceCorrectionAvailable,
+  applicationCorrectionAvailable
 }=require("./identityCorrectionExecution");
 
 const {
@@ -34,6 +35,10 @@ const {
 const {
   correctUnusedAlternateIdentity
 }=require("./alternateIdentityCorrection");
+
+const {
+  correctionTransactionEvidence
+}=require("./correctionTransactionEvidence");
 
 const fail=(status,message)=>
   Object.assign(Error(message),{status});
@@ -70,7 +75,7 @@ async function selectedIdentity(
 
 async function inspectIdentityCorrection(
   crm,contactId,input,
-  {actor,now=new Date()}={}
+  {actor,now=new Date(),env=process.env}={}
 ){
   authorize(crm,actor);
 
@@ -99,6 +104,26 @@ async function inspectIdentityCorrection(
     await inspectIdentityDependencyRecords(
       crm,contactId,identity,{now}
     );
+
+  const application=
+    applicationCorrectionAvailable(crm,{actor,env});
+
+  if(application){
+
+    const current=await correctionTransactionEvidence(
+      crm,contactId,identity,{now,actor,env}
+    );
+
+    // Application authorization is independently required.
+    // Local inventory alone never establishes coverage.
+    evidence.coverageComplete=current.allowed===true;
+
+    if(current.allowed){
+      evidence.observations=evidence.observations.filter(
+        item=>item.code!=="EXECUTION_COVERAGE_NOT_ESTABLISHED"
+      );
+    }
+  }
 
   const assessment=assessIdentityCorrection({
     identity,
@@ -161,15 +186,16 @@ async function inspectIdentityCorrection(
     execution:{
       isolatedTestEnabled:
         isolatedExecutionAvailable(crm),
-      firestoreEnabled:false,
-      productionEnabled:false
+      firestoreEnabled:application,
+      productionEnabled:
+        application && crm.scope==="rental-live"
     }
   };
 }
 
 async function executeIdentityCorrection(
   crm,contactId,input,
-  {actor,now=new Date()}={}
+  {actor,now=new Date(),env=process.env}={}
 ){
   authorize(crm,actor);
 
@@ -180,7 +206,7 @@ async function executeIdentityCorrection(
   // Firestore until its writer coordination and
   // dependency coverage are established.
 
-  if(!serviceCorrectionAvailable(crm)){
+  if(!serviceCorrectionAvailable(crm,{actor,env})){
     throw fail(
       409,
       "Coordinated identity correction is not released for this database"
@@ -208,12 +234,12 @@ async function executeIdentityCorrection(
     }
 
     return correctPrimaryIdentity(
-      crm,contactId,input,{actor,now}
+      crm,contactId,input,{actor,now,env}
     );
   }
 
   return correctUnusedAlternateIdentity(
-    crm,contactId,input,{actor,now}
+    crm,contactId,input,{actor,now,env}
   );
 }
 
