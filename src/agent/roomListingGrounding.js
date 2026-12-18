@@ -84,6 +84,47 @@ function renderGroundedListings({
     ).trim();
   }
 
+
+  // Explicit property selection must take precedence over
+  // property names or links contained in model output.
+  if(intent.dearborn){
+
+    const safeAnswer=answer.replace(
+      /\bhttps?:\/\/[^\s<>"')\]]+/gi,
+      url=>/zillow/i.test(url)?"":url
+    ).trim();
+
+    if(intent.detroit || roomIds(question).length){
+      return safeAnswer;
+    }
+
+    if(!intent.application){
+      return safeAnswer;
+    }
+
+    const candidates=inventory.filter(
+      row=>row.propertyId==="ziegler" &&
+        row.offeringId==="ziegler-home"
+    );
+
+    const offering=candidates.length===1
+      ?candidates[0]
+      :null;
+
+    if(
+      offering?.acceptingInquiries===true &&
+      eligibleListing(offering,inventory)
+    ){
+      return safeAnswer+
+        "\n\nDearborn Heights verified application listing:\n"+
+        offering.listingUrl;
+    }
+
+    return safeAnswer+
+      "\n\nA verified Dearborn Heights application link "+
+      "is not currently available.";
+  }
+
   const explicitRooms=roomIds(question);
   const answerRooms=roomIds(answer);
 

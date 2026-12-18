@@ -5,6 +5,11 @@ const {
 }=require("./detroitRentalPricing");
 
 const {
+  renderDearbornResponse,
+  dearbornResponseIntent
+}=require("./dearbornFinancialResponse");
+
+const {
   getApprovedPropertyKnowledge
 }=require("./propertyKnowledgeTool");
 
@@ -50,19 +55,39 @@ function renderFinancialResponse({
 
   const intent=classifyRentalIntent(question);
 
-  if(!financialIntent(question)){
-    return answer;
-  }
+  const explicitDetroit=intent.detroit || rooms.length>0;
 
-  if(intent.dearborn){
+  const dearborn=
+    intent.dearborn ||
+    (
+      !explicitDetroit &&
+      (
+        verifiedProspect?.propertyId==="ziegler" ||
+        (
+          !verifiedProspect?.propertyId &&
+          verifiedPropertyIds.length===1 &&
+          verifiedPropertyIds[0]==="ziegler"
+        )
+      )
+    );
 
-    if(intent.detroit || rooms.length){
+  if(dearborn && dearbornResponseIntent(question)){
+
+    if(intent.dearborn && explicitDetroit){
 
       return "Detroit and Dearborn Heights have "+
         "separate rental policies. Please confirm "+
         "which property you would like priced first.";
     }
 
+    return renderDearbornResponse({
+      question,
+      inventory,
+      followUpFormAvailable
+    });
+  }
+
+  if(!financialIntent(question)){
     return answer;
   }
 

@@ -269,9 +269,74 @@ describe("Actual askAI financial response boundary",()=>{
         }
       );
 
-      expect(result.answer).toBe(
-        "Dearborn Heights pricing requires confirmation."
+      expect(result.answer).toMatch(
+        /pricing requires staff confirmation/i
       );
+
+      expect(result.answer).not.toContain("$825");
+    }
+  );
+
+});
+
+
+describe("Dearborn Heights actual askAI integration",()=>{
+
+  test("incorrect model financial claims are replaced",
+    async()=>{
+
+      mockTransport([
+        modelMessage(
+          "Dearborn Heights rent is $999 and deposit is $50."
+        )
+      ]);
+
+      const result=await askAI(
+        "How much is rent in Dearborn Heights?",
+        null,{
+          currentInventory:[{
+            propertyId:"ziegler",
+            offeringId:"ziegler-home",
+            monthlyRent:1550,
+            acceptingInquiries:true,
+            moveInStatus:"future",
+            availableFrom:"2026-12-26"
+          }]
+        }
+      );
+
+      expect(result.answer).toContain("$1,550");
+      expect(result.answer).toContain("$1,500");
+      expect(result.answer).toContain("$3,050");
+      expect(result.answer).not.toContain("$999");
+      expect(result.answer).not.toContain("$825");
+    }
+  );
+
+  test("actual response uses exact prorated pet rent",
+    async()=>{
+
+      mockTransport([
+        modelMessage("The move-in total is $900.")
+      ]);
+
+      const result=await askAI(
+        "Dearborn Heights move-in cost on 2026-12-26 with 2 pets",
+        null,{
+          currentInventory:[{
+            propertyId:"ziegler",
+            offeringId:"ziegler-home",
+            monthlyRent:1550,
+            acceptingInquiries:true,
+            moveInStatus:"future",
+            availableFrom:"2026-12-26"
+          }]
+        }
+      );
+
+      expect(result.answer).toContain("$1,838.71");
+      expect(result.answer).toContain("$38.71");
+      expect(result.answer).not.toContain("$900");
     }
   );
 

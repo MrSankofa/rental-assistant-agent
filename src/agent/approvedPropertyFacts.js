@@ -90,10 +90,10 @@ const facts = Object.freeze({
     "propertyId": "ziegler",
     "topic": "pets",
     "status": "verified",
-    "value": "The standard pet policy permits up to two approved pets per household, each weighing no more than 40 pounds. Monthly pet rent is $50 per approved pet. Assistance animals are handled separately under applicable fair-housing requirements.",
+    "value": "The standard pet policy permits up to two approved pets per household, each weighing no more than 40 pounds. Monthly pet rent is $100 per approved pet. The security deposit is unchanged by pet ownership. Assistance animals are handled separately under applicable fair-housing requirements.",
     "source": {
       "type": "owner",
-      "reference": "owner-confirmed-chat-2026-11-14"
+      "reference": "owner-confirmed-chat-2026-12-18"
     }
   },
   {

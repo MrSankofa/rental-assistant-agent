@@ -146,8 +146,8 @@ describe("Deterministic financial response grounding",()=>{
     expect(render({
       question:"What is the rent in Dearborn Heights?",
       answer:"Dearborn Heights property information."
-    })).toBe(
-      "Dearborn Heights property information."
+    })).toMatch(
+      /pricing requires staff confirmation/i
     );
   });
 

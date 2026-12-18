@@ -38,7 +38,7 @@ describe("Phase 25 owner-confirmed rental knowledge",()=>{
     const value=result.facts[0].value;
     expect(value).toContain("two approved pets");
     expect(value).toContain("40 pounds");
-    expect(value).toContain("$50");
+    expect(value).toContain("$100");
     expect(value).toContain("Assistance animals");
   });
 
