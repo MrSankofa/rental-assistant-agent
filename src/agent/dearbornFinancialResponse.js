@@ -14,6 +14,11 @@ const {
 }=require("./schedulingIntent");
 
 const {
+  resolveDearbornPricing,
+  describePetPolicy
+}=require("./dearbornPricingAuthority");
+
+const {
   eligibleListing
 }=require("./roomListingGrounding");
 
@@ -51,7 +56,7 @@ function renderDearbornResponse({
 }={}){
   question=String(question);
 
-  const pricing=getDearbornRentalPricing("ziegler");
+  const baselinePricing=getDearbornRentalPricing("ziegler");
 
   const candidates=Array.isArray(inventory)
     ?inventory.filter(row=>
@@ -63,6 +68,12 @@ function renderDearbornResponse({
   const offering=candidates.length===1
     ?candidates[0]
     :null;
+
+  const resolvedPricing=
+    resolveDearbornPricing(offering);
+
+  const pricing=
+    resolvedPricing || baselinePricing;
 
   const intent=classifyRentalIntent(question);
 
@@ -92,11 +103,7 @@ function renderDearbornResponse({
 
   const dateMatches=dateInput.dates;
 
-  const priceVerified=
-    offering &&
-    typeof offering.monthlyRent==="number" &&
-    offering.monthlyRent*100===
-      pricing.monthlyRentCents;
+  const priceVerified=Boolean(resolvedPricing);
 
   if(wantsCleaning){
     sections.push(
@@ -153,7 +160,7 @@ function renderDearbornResponse({
     }else{
 
       sections.push(
-        "12-month lease: "+
+        pricing.leaseTermMonths+"-month lease: "+
         dollars(pricing.monthlyRentCents)+
         " base monthly rent and "+
         dollars(pricing.depositCents)+
@@ -268,7 +275,9 @@ function renderDearbornResponse({
 
           sections.push(
             "The standard pet policy allows up to "+
-            "two approved pets. Staff must confirm "+
+            (pricing.maximumPets===2
+              ?"two":String(pricing.maximumPets))+
+            " approved pets. Staff must confirm "+
             "any applicable exception."
           );
 
@@ -276,7 +285,8 @@ function renderDearbornResponse({
 
           const estimate=calculateDearbornMoveIn({
             commencementDate:date,
-            approvedPetCount:pets
+            approvedPetCount:pets,
+            pricing
           });
 
           sections.push([
@@ -329,18 +339,25 @@ function renderDearbornResponse({
   }
 
   if(wantsPets && !wantsAssistanceAnimal){
-    const knowledge=getApprovedPropertyKnowledge(
-      "ziegler","pets"
-    );
 
-    sections.push(
-      ...knowledge.facts.map(fact=>fact.value)
-    );
+    if(priceVerified){
 
-    sections.push(
-      "The security deposit remains "+
-      dollars(pricing.depositCents)+"."
-    );
+      sections.push(
+        describePetPolicy(pricing)
+      );
+
+      sections.push(
+        "The security deposit remains "+
+        dollars(pricing.depositCents)+"."
+      );
+
+    }else{
+
+      sections.push(
+        "Current pet pricing requires staff confirmation."
+      );
+
+    }
   }
 
   const topics=[
@@ -379,7 +396,8 @@ function renderDearbornResponse({
       .test(question)){
     sections.push(
       "The currently configured occupancy limit "+
-      "is four residents, subject to applicable "+
+      "is "+pricing.maximumOccupancy+
+      " residents, subject to applicable "+
       "requirements and staff review."
     );
   }

@@ -26,7 +26,7 @@ const scenarios = [
   ["Can the lawn affect my deposit?", "lawn-care", "eligible security deposit deductions"],
   ["Are small pets allowed?", "pets", "40 pounds"],
   ["How many pets?", "pets", "two approved pets"],
-  ["What is monthly pet rent?", "pets", "$50"],
+  ["What is monthly pet rent?", "pets", "$100 per approved pet"],
   ["Is smoking permitted?", "smoking", "Smoking is not permitted"],
   ["Does the house have a basement?", "foundation", "no basement"],
   ["Is there a crawl space?", "foundation", "crawl space"],

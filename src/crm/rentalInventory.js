@@ -4,6 +4,11 @@ const crypto=require("node:crypto");
 
 const {StoreConflict}=require("./storage");
 
+const {
+  defaultDearbornFinancialConfiguration,
+  validateDearbornFinancialConfiguration
+}=require("./rentalFinancialConfiguration");
+
 const COLLECTION="rentalinventory";
 
 const fail=(status,message)=>
@@ -44,6 +49,7 @@ const FIELDS=[
 
 const INPUT_FIELDS=new Set([
   ...FIELDS,
+  "financialConfiguration",
   "confirmed",
   "expectedVersion"
 ]);
@@ -206,10 +212,38 @@ async function getOffering(crm,id) {
     row?row.value:defaults(id)
   );
 
+  const isDearborn=id==="ziegler-home";
+
+  const published=isDearborn &&
+    Boolean(row) &&
+    Object.hasOwn(
+      row.value,"financialConfiguration"
+    );
+
+  if(!isDearborn && row &&
+     Object.hasOwn(row.value,"financialConfiguration")){
+    throw fail(503,"Invalid stored financial configuration");
+  }
+
+  const financialConfiguration=isDearborn
+    ?(
+      published
+        ?validateDearbornFinancialConfiguration(
+          row.value.financialConfiguration,
+          configuration.rentCents
+        )
+        :defaultDearbornFinancialConfiguration()
+    )
+    :null;
+
   return {
     offeringId:id,
     ...fixed,
     ...configuration,
+    ...(isDearborn?{
+      financialConfiguration,
+      financialConfigurationPublished:published
+    }:{}),
     configured:Boolean(row),
     version:row?.version||null,
     updatedAt:row?.value.updatedAt||null
@@ -260,6 +294,35 @@ async function updateOffering(
   const previous=Object.fromEntries(
     FIELDS.map(key=>[key,current[key]])
   );
+
+  const isDearborn=id==="ziegler-home";
+
+  const supplied=Object.hasOwn(
+    input,"financialConfiguration"
+  );
+
+  if(supplied && !isDearborn){
+    throw fail(400,"Unsupported property financial configuration");
+  }
+
+  if(isDearborn && (
+    supplied ||
+    current.financialConfigurationPublished
+  )){
+    next.financialConfiguration=
+      validateDearbornFinancialConfiguration(
+        supplied
+          ?input.financialConfiguration
+          :current.financialConfiguration,
+        next.rentCents
+      );
+  }
+
+  if(isDearborn &&
+     current.financialConfigurationPublished){
+    previous.financialConfiguration=
+      current.financialConfiguration;
+  }
 
   const now=new Date().toISOString();
 
@@ -337,6 +400,14 @@ function publicOffering(row) {
     availableFrom:row.availableFrom,
     acceptingTourRequests:row.acceptingTourRequests,
     acceptingApplications:row.acceptingApplications,
+    ...(row.propertyId==="ziegler"?{
+      financialConfigurationPublished:
+        row.financialConfigurationPublished===true,
+      ...(row.financialConfigurationPublished===true?{
+        financialConfiguration:
+          row.financialConfiguration
+      }:{})
+    }:{}),
     listingUrl:row.acceptingApplications
       ?row.listingUrl:null
   };

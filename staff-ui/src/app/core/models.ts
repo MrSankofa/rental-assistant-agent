@@ -323,6 +323,18 @@ export interface EditableInquiry {
   version: unknown;
 }
 
+export interface RentalFinancialConfiguration {
+  schemaVersion: 1;
+  depositCents: number;
+  monthlyPetRentCents: number;
+  applicationFeeCents: number;
+  leaseTermMonths: number;
+  maximumPets: number;
+  maximumPetWeightPounds: number;
+  maximumOccupancy: number;
+  earliestShowing: string;
+}
+
 export interface Offering {
   offeringId: string;
   propertyId?: string;
@@ -334,6 +346,8 @@ export interface Offering {
   acceptingTourRequests: boolean;
   acceptingApplications: boolean;
   listingUrl?: string;
+  financialConfiguration?: RentalFinancialConfiguration;
+  financialConfigurationPublished?: boolean;
   version: unknown;
 }
 

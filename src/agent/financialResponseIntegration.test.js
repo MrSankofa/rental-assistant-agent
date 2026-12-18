@@ -341,3 +341,142 @@ describe("Dearborn Heights actual askAI integration",()=>{
   );
 
 });
+
+
+describe("Published pricing through actual askAI",()=>{
+
+  const {MemoryStore}=require("../crm/storage");
+
+  const {
+    updateOffering
+  }=require("../crm/rentalInventory");
+
+  const {
+    defaultDearbornFinancialConfiguration
+  }=require("../crm/rentalFinancialConfiguration");
+
+  const {
+    readAgentInventory
+  }=require("./liveRentalInventory");
+
+  const actor=
+    "staff:accounts.google.com:123456789012";
+
+  function fixture(){
+    return {
+      scope:"rental-staging",
+      store:new MemoryStore()
+    };
+  }
+
+  function body(overrides={}){
+    return {
+      rentCents:155000,
+      acceptingInquiries:true,
+      moveInStatus:"future",
+      availableFrom:"2026-12-26",
+      acceptingTourRequests:true,
+      acceptingApplications:false,
+      listingUrl:null,
+      confirmed:true,
+      expectedVersion:null,
+      financialConfiguration:
+        defaultDearbornFinancialConfiguration(),
+      ...overrides
+    };
+  }
+
+  function save(crm,input){
+    return updateOffering(
+      crm,"ziegler-home",input,{actor}
+    );
+  }
+
+  async function ask(crm,question){
+    return askAI(
+      question,null,{
+        currentInventory:
+          await readAgentInventory(crm)
+      }
+    );
+  }
+
+  test("subsequent requests consume newly published prices",
+    async()=>{
+
+      const crm=fixture();
+
+      const first=await save(crm,body());
+
+      const transport=mockTransport([
+        modelMessage("Rent is $999."),
+        modelMessage("Rent is still $1,550.")
+      ]);
+
+      const question=
+        "What is the Dearborn Heights rent and deposit?";
+
+      const before=await ask(crm,question);
+
+      expect(before.answer).toContain("$1,550");
+      expect(before.answer).not.toContain("$999");
+
+      await save(crm,body({
+        expectedVersion:first.version,
+        rentCents:160000,
+        financialConfiguration:{
+          ...defaultDearbornFinancialConfiguration(),
+          depositCents:140000,
+          monthlyPetRentCents:12500
+        }
+      }));
+
+      const after=await ask(crm,question);
+
+      expect(after.answer).toContain("$1,600");
+      expect(after.answer).toContain("$1,400");
+      expect(after.answer).toContain("$3,000");
+      expect(after.answer).not.toContain("$1,550");
+
+      expect(transport).toHaveBeenCalledTimes(2);
+
+    }
+  );
+
+  test("actual response uses updated prorated pet charges",
+    async()=>{
+
+      const crm=fixture();
+
+      await save(crm,body({
+        rentCents:160000,
+        financialConfiguration:{
+          ...defaultDearbornFinancialConfiguration(),
+          depositCents:140000,
+          monthlyPetRentCents:12500,
+          applicationFeeCents:4500
+        }
+      }));
+
+      mockTransport([
+        modelMessage("Your original price is $1,838.71.")
+      ]);
+
+      const result=await ask(
+        crm,
+        "Dearborn Heights move-in cost on 2026-12-26 with two dogs"
+      );
+
+      expect(result.answer).toContain("$1,758.07");
+      expect(result.answer).toContain("$1,803.07");
+      expect(result.answer).toContain("$48.39");
+
+      expect(result.answer).not.toContain("$1,838.71");
+      expect(result.answer).not.toContain(
+        "$100 per approved pet"
+      );
+
+    }
+  );
+
+});

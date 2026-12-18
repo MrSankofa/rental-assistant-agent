@@ -42,12 +42,70 @@ function getDearbornRentalPricing(propertyId){
   });
 }
 
+function validateCalculationPricing(pricing){
+
+  if(
+    !pricing ||
+    typeof pricing!=="object" ||
+    Array.isArray(pricing) ||
+    pricing.propertyId!=="ziegler" ||
+    pricing.offeringId!=="ziegler-home"
+  ){
+    throw Error("Invalid Dearborn pricing authority");
+  }
+
+  const fields=[
+    ["monthlyRentCents",1,100000000],
+    ["depositCents",0,100000000],
+    ["monthlyPetRentCents",0,100000000],
+    ["applicationFeeCents",0,100000000],
+    ["leaseTermMonths",1,120],
+    ["maximumPets",0,20],
+    ["maximumPetWeightPounds",1,1000],
+    ["maximumOccupancy",1,100]
+  ];
+
+  for(const [key,min,max] of fields){
+
+    const value=pricing[key];
+
+    if(
+      !Number.isSafeInteger(value) ||
+      value<min ||
+      value>max
+    ){
+      throw Error("Invalid pricing field: "+key);
+    }
+  }
+
+  if(
+    pricing.depositCents*2>
+    pricing.monthlyRentCents*3
+  ){
+    throw Error("Invalid security deposit");
+  }
+
+  parseCalendarDate(pricing.earliestMoveIn);
+  parseCalendarDate(pricing.earliestShowing);
+
+  if(pricing.holdingDepositCents!==null){
+    throw Error(
+      "Holding deposit configuration is not confirmed"
+    );
+  }
+
+  return true;
+}
+
 function calculateDearbornMoveIn({
   commencementDate,
   signingDate=commencementDate,
-  approvedPetCount=0
+  approvedPetCount=0,
+  pricing=APPROVED_PRICING
 }={}){
-  const pricing=APPROVED_PRICING;
+
+  validateCalculationPricing(pricing);
+
 
   const commencement=
     parseCalendarDate(commencementDate);

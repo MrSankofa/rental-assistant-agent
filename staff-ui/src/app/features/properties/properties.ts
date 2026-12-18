@@ -101,12 +101,109 @@ import { Offering } from '../../core/models';
                      min="0.01"
                      step="0.01"
                      [ngModel]="rent()"
-                     (ngModelChange)="rent.set($event)">
+                     (ngModelChange)="rent.set($event); confirmed.set(false)">
             </label>
+
+            @if (
+              row.offeringId === 'ziegler-home' &&
+              row.financialConfiguration;
+              as financial
+            ) {
+              <h3>Rental financial terms</h3>
+
+              <p class="muted">
+                Published changes apply to new estimates.
+                Existing signed leases are not changed.
+              </p>
+
+              @if (!row.financialConfigurationPublished) {
+                <p class="warning">
+                  Review the initial financial configuration
+                  before publishing.
+                </p>
+              }
+
+              @for (
+                field of financialMoneyFields;
+                track field.key
+              ) {
+                <label>
+                  {{ field.label }}
+                  <input type="number"
+                         min="0"
+                         step="0.01"
+                         [ngModel]="financial[field.key] / 100"
+                         (ngModelChange)="setFinancialMoney(field.key, $event)">
+                </label>
+              }
+
+              <label>
+                Lease duration in months
+                <input type="number"
+                       min="1"
+                       max="120"
+                       step="1"
+                       [(ngModel)]="financial.leaseTermMonths"
+                       (ngModelChange)="confirmed.set(false)">
+              </label>
+
+              <label>
+                Maximum standard pets
+                <input type="number"
+                       min="0"
+                       max="20"
+                       step="1"
+                       [(ngModel)]="financial.maximumPets"
+                       (ngModelChange)="confirmed.set(false)">
+              </label>
+
+              <label>
+                Maximum pet weight (pounds)
+                <input type="number"
+                       min="1"
+                       step="1"
+                       [(ngModel)]="financial.maximumPetWeightPounds"
+                       (ngModelChange)="confirmed.set(false)">
+              </label>
+
+              <label>
+                Configured maximum occupancy
+                <input type="number"
+                       min="1"
+                       step="1"
+                       [(ngModel)]="financial.maximumOccupancy"
+                       (ngModelChange)="confirmed.set(false)">
+              </label>
+
+              <p class="muted">
+                Assistance animals and lawful accommodations
+                require separate handling.
+              </p>
+
+              <label>
+                Earliest showing date
+                <input type="date"
+                       [(ngModel)]="financial.earliestShowing"
+                       (ngModelChange)="confirmed.set(false)">
+              </label>
+
+              <p class="muted">
+                This date is communicated by the agent.
+                Calendly appointment availability must also
+                be configured and verified separately.
+              </p>
+
+              @if (financialError()) {
+                <p class="error" role="alert">
+                  {{ financialError() }}
+                </p>
+              }
+            }
 
             <label>
               Availability
-              <select [(ngModel)]="row.moveInStatus">
+              <select [(ngModel)]="row.moveInStatus"
+                     (ngModelChange)="confirmed.set(false)">
                 @for (state of availability; track state) {
                   <option [value]="state">{{ state }}</option>
                 }
@@ -115,30 +212,35 @@ import { Offering } from '../../core/models';
 
             <label>Earliest move-in
               <input type="date"
-                     [(ngModel)]="row.availableFrom">
+                     [(ngModel)]="row.availableFrom"
+                     (ngModelChange)="confirmed.set(false)">
             </label>
 
             <label class="checkbox-label">
               <input type="checkbox"
-                     [(ngModel)]="row.acceptingInquiries">
+                     [(ngModel)]="row.acceptingInquiries"
+                     (ngModelChange)="confirmed.set(false)">
               Accept rental inquiries
             </label>
 
             <label class="checkbox-label">
               <input type="checkbox"
-                     [(ngModel)]="row.acceptingTourRequests">
+                     [(ngModel)]="row.acceptingTourRequests"
+                     (ngModelChange)="confirmed.set(false)">
               Accept tour requests
             </label>
 
             <label class="checkbox-label">
               <input type="checkbox"
-                     [(ngModel)]="row.acceptingApplications">
+                     [(ngModel)]="row.acceptingApplications"
+                     (ngModelChange)="confirmed.set(false)">
               Accept applications
             </label>
 
             <label>Zillow listing URL
               <input type="url"
-                     [(ngModel)]="row.listingUrl">
+                     [(ngModel)]="row.listingUrl"
+                     (ngModelChange)="confirmed.set(false)">
             </label>
 
             <label class="checkbox-label">
@@ -149,7 +251,8 @@ import { Offering } from '../../core/models';
             </label>
 
             <button class="primary"
-                    [disabled]="!confirmed() || store.loading()"
+                    [disabled]="!confirmed() ||
+                      store.loading() || !!financialError()"
                     (click)="save()">
               Publish rental information
             </button>
@@ -233,8 +336,117 @@ export class Properties {
   readonly rent = signal<number | null>(null);
   readonly confirmed = signal(false);
 
+  readonly financialMoneyFields: {
+    key: 'depositCents' |
+         'monthlyPetRentCents' |
+         'applicationFeeCents';
+    label: string;
+  }[] = [
+    {
+      key: 'depositCents',
+      label: 'Security deposit ($)'
+    },
+    {
+      key: 'monthlyPetRentCents',
+      label: 'Monthly rent per approved pet ($)'
+    },
+    {
+      key: 'applicationFeeCents',
+      label: 'Application fee ($)'
+    }
+  ];
+
+  setFinancialMoney(
+    key: 'depositCents' |
+         'monthlyPetRentCents' |
+         'applicationFeeCents',
+    value: number | null
+  ): void {
+    const row=this.selected();
+
+    if (!row?.financialConfiguration) return;
+
+    const cents=value === null ||
+      !Number.isFinite(value)
+        ? -1
+        : Math.round(value * 100);
+
+    this.selected.set({
+      ...row,
+      financialConfiguration: {
+        ...row.financialConfiguration,
+        [key]: cents
+      }
+    });
+
+    this.confirmed.set(false);
+  }
+
+  financialError(): string {
+    const row=this.selected();
+
+    if (row?.offeringId !== 'ziegler-home') {
+      return '';
+    }
+
+    const financial=row.financialConfiguration;
+    const rent=this.rent();
+
+    if (!financial) {
+      return 'Financial configuration is unavailable. Refresh inventory.';
+    }
+
+    if (
+      rent === null ||
+      !Number.isFinite(rent) ||
+      rent <= 0 ||
+      rent > 1000000
+    ) {
+      return 'Enter a valid positive monthly rent.';
+    }
+
+    const rentCents=Math.round(rent * 100);
+
+    const checks: [number, number, number, string][] = [
+      [financial.depositCents, 0, 100000000, 'Security deposit'],
+      [financial.monthlyPetRentCents, 0, 100000000, 'Pet rent'],
+      [financial.applicationFeeCents, 0, 100000000, 'Application fee'],
+      [financial.leaseTermMonths, 1, 120, 'Lease duration'],
+      [financial.maximumPets, 0, 20, 'Maximum pets'],
+      [financial.maximumPetWeightPounds, 1, 1000, 'Pet weight'],
+      [financial.maximumOccupancy, 1, 100, 'Occupancy']
+    ];
+
+    for (const [value,min,max,label] of checks) {
+      if (
+        !Number.isSafeInteger(value) ||
+        value < min ||
+        value > max
+      ) {
+        return label + ' has an invalid value.';
+      }
+    }
+
+    if (financial.depositCents * 2 > rentCents * 3) {
+      return 'Security deposit exceeds the configured limit.';
+    }
+
+    if (!financial.earliestShowing) {
+      return 'Enter the earliest showing date.';
+    }
+
+    return '';
+  }
+
   select(row: Offering): void {
-    this.selected.set({ ...row });
+    this.selected.set({
+      ...row,
+      ...(row.financialConfiguration ? {
+        financialConfiguration: {
+          ...row.financialConfiguration
+        }
+      } : {})
+    });
     this.rent.set(
       row.rentCents === null ? null : row.rentCents / 100
     );
@@ -245,6 +457,7 @@ export class Properties {
     const row = this.selected();
 
     if (!row || !this.confirmed() ||
+        this.financialError() ||
         !this.store.dashboard()?.rentalInventoryEnabled) {
       return;
     }
@@ -261,6 +474,14 @@ export class Properties {
         acceptingTourRequests: row.acceptingTourRequests,
         acceptingApplications: row.acceptingApplications,
         listingUrl: row.listingUrl || null,
+
+        ...(row.offeringId === 'ziegler-home' &&
+            row.financialConfiguration ? {
+          financialConfiguration: {
+            ...row.financialConfiguration
+          }
+        } : {}),
+
         confirmed: true,
         expectedVersion: row.version
       },

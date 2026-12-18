@@ -17,6 +17,12 @@ const {operationalInstructions} =
 const {
   getApprovedPropertyKnowledge
 }=require("./propertyKnowledgeTool");
+
+const {
+  resolveDearbornPricing,
+  findDearbornOffering,
+  describePetPolicy
+}=require("./dearbornPricingAuthority");
 const {
   getPropertyInformation,
   getShowingAvailability
@@ -160,6 +166,37 @@ function executeTool(name, args, currentInventory = null) {
   }
 
   if (name === "getApprovedPropertyKnowledge") {
+
+    if(
+      args.propertyId==="ziegler" &&
+      args.topic==="pets" &&
+      Array.isArray(currentInventory)
+    ){
+
+      const pricing=resolveDearbornPricing(
+        findDearbornOffering(currentInventory)
+      );
+
+      if(!pricing){
+        return {
+          found:true,
+          informationAvailable:false,
+          facts:[]
+        };
+      }
+
+      return {
+        found:true,
+        informationAvailable:true,
+        facts:[{
+          topic:"pets",
+          value:describePetPolicy(pricing),
+          sourceType:"owner",
+          sourceReference:"owner-verified"
+        }]
+      };
+    }
+
     return getApprovedPropertyKnowledge(
       args.propertyId,args.topic
     );
