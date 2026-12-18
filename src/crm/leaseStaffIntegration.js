@@ -53,6 +53,7 @@ function makeWorkflow({crm, env, bucket, verifyIdentity = verifyIapIdentity}) {
     ["ziegler","virginia"].includes(propertyId) &&
     actor?.email?.toLowerCase() === env.LEASE_OWNER_EMAIL.toLowerCase();
   const preparer = new LeaseOwnerDraftService({
+    crm,
     store: crm.store,
     objects: new LeaseTemplateObjectStorage(bucket),
     verifyActor, authorizeOwner

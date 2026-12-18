@@ -6,6 +6,18 @@ const {renderLeaseDocument} = require("./leaseDocument");
 const PizZip = require("pizzip");
 const Docxtemplater = require("docxtemplater");
 
+const {
+  parseManagedLeaseRequest
+}=require("./managedLeaseRequest");
+
+const {
+  prepareDearbornLeaseFinancials
+}=require("./dearbornLeaseFinancialAuthority");
+
+const {
+  renderManagedLeaseDocument
+}=require("./dearbornManagedLeaseDocument");
+
 function fail(message, status = 400) {
   throw Object.assign(new Error(message), {status});
 }
@@ -26,7 +38,7 @@ function trustedActor(actor) {
  * Returned DOCX bytes are sensitive and must never be logged or cached publicly.
  */
 class LeaseOwnerDraftService {
-  constructor({store, objects, verifyActor, authorizeOwner}) {
+  constructor({store, objects, verifyActor, authorizeOwner, crm=null}) {
     if (!store || ["get", "create", "replace"].some(k => typeof store[k] !== "function") ||
         !objects || typeof objects.get !== "function" ||
         typeof verifyActor !== "function" ||
@@ -34,6 +46,7 @@ class LeaseOwnerDraftService {
       fail("Trusted owner draft dependencies required");
     }
     this.store = store;
+    this.crm = crm;
     this.versions = new LeaseTemplateVersionStore(store);
     this.objects = objects;
     this.verifyActor = verifyActor;
@@ -83,6 +96,72 @@ class LeaseOwnerDraftService {
 
     const templateBuffer = await this.objects.get({propertyId, sha256: pointer.sha256});
     const validation = validateLeaseTemplate(templateBuffer, propertyId);
+
+    const managedRequested=
+      fields?.managedFinancials===true;
+
+    const managedTemplate=
+      validation.managedFinancials===true;
+
+    if(managedRequested!==managedTemplate){
+      fail(
+        "Lease request does not match the active template format",
+        409
+      );
+    }
+
+    if(managedRequested){
+
+      if(propertyId!=="ziegler" || !this.crm){
+        fail("Managed lease preparation unavailable",409);
+      }
+
+      if(
+        typeof approval.legalReviewReference!=="string" ||
+        !approval.legalReviewReference.trim()
+      ){
+        fail("Managed template legal review required",403);
+      }
+
+      const {
+        applicantFields,
+        financialRequest
+      }=parseManagedLeaseRequest(fields);
+
+      const financialSnapshot=
+        await prepareDearbornLeaseFinancials(
+          this.crm,
+          financialRequest
+        );
+
+      const rendered=renderManagedLeaseDocument({
+        engagement,
+        applicantFields,
+        financialSnapshot,
+        templateBuffer,
+        staffConfirmed:true,
+        templateApproved:true
+      });
+
+      return {
+        ...rendered,
+        engagementId:engagement.id,
+        propertyId,
+        templateSha256:pointer.sha256,
+        templateRevision:pointer.revision,
+        approvedTemplateEvidence:{
+          legalReviewReference:
+            approval.legalReviewReference,
+          approvalBasis:
+            approval.approvalBasis || "legal-review",
+          ownerApprovalReference:
+            approval.ownerApprovalReference
+        },
+        draftApproved:false,
+        downloadAuthorized:false
+      };
+
+    }
     if (propertyId === "virginia") {
       const tags = new Set(validation.placeholders);
       const templateHasGuarantor = guarantorFields.every(key => tags.has(key));

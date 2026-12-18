@@ -2,6 +2,10 @@
 
 const PizZip = require("pizzip");
 
+const {
+  validateManagedLeaseTemplate
+}=require("./dearbornManagedLeaseDocument");
+
 const COMMON_FIELDS = [
   "tenantName", "tenantPrevAddress",
   "tenantPhone", "tenantEmail",
@@ -90,6 +94,33 @@ function validateLeaseTemplate(document, propertyId) {
   const tags = [
     ...text.matchAll(/<<([^<>]+)>>/g)
   ].map(match => match[1]);
+
+  const managedMarkers=[
+    "approvedPetCount",
+    "monthlyPetRentAmount",
+    "firstMonthPetRentAmount",
+    "regularMonthlyPaymentAmount",
+    "firstMonthPaymentAmount"
+  ];
+
+  if(
+    propertyId==="ziegler" &&
+    tags.some(tag=>managedMarkers.includes(tag))
+  ){
+
+    const managed=validateManagedLeaseTemplate(
+      document
+    );
+
+    return Object.freeze({
+      status:"technically-valid",
+      placeholders:managed.placeholders,
+      needsLegalReview:false,
+      hasRevisedFinancialFields:true,
+      managedFinancials:true
+    });
+
+  }
 
   const allowed = new Set([
     ...COMMON_FIELDS,

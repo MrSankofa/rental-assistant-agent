@@ -11,7 +11,10 @@ import { FormsModule } from '@angular/forms';
 import { WorkspaceNavigation } from '../../core/workspace-navigation';
 import { CrmStore } from '../../core/crm-store';
 import { Prospect, propertyLabel } from '../../core/models';
-import { LEASE_FIELDS } from './lease-fields';
+import {
+  leaseFieldsForMode,
+  leaseRequestFields
+} from './managed-lease-form';
 
 interface LeaseDraft {
   propertyId: string;
@@ -78,6 +81,31 @@ interface LeaseDraft {
             before approving it for manual DocuSign upload.
             No document is sent or signed automatically.
           </p>
+
+          @if (p.property === 'ziegler') {
+            <label class="checkbox-label">
+              <input type="checkbox"
+                     [disabled]="busy()"
+                     [ngModel]="managedFinancials()"
+                     (ngModelChange)="changeFinancialMode($event)">
+              Use published property pricing
+            </label>
+
+            @if (managedFinancials()) {
+              <p class="notice">
+                Rent, deposit, pet charges, first-month
+                proration and lease expiration are calculated
+                from published property inventory.
+                An approved managed lease template is required.
+              </p>
+
+              <p class="muted">
+                Enter zero approved standard pets when none
+                are included. Assistance animals are handled
+                separately.
+              </p>
+            }
+          }
 
           <form class="inspector-form"
                 #leaseForm="ngForm"
@@ -178,6 +206,7 @@ export class Leases {
   readonly notice = signal('');
 
   readonly confirmed = signal(false);
+  readonly managedFinancials = signal(false);
   readonly reviewDownloaded = signal(false);
 
   values: Record<string, string> = {};
@@ -191,11 +220,33 @@ export class Leases {
   );
 
   readonly fieldsForProperty = computed(() =>
-    LEASE_FIELDS.filter(([key]) =>
-      this.selected()?.property === 'virginia' ||
-      (key !== 'roomNumber' && !key.startsWith('guarantor'))
+    leaseFieldsForMode(
+      this.selected()?.property,
+      this.managedFinancials()
     )
   );
+
+  changeFinancialMode(value: boolean): void {
+
+    if (
+      this.busy() ||
+      this.selected()?.property !== 'ziegler'
+    ) {
+      return;
+    }
+
+    this.managedFinancials.set(value);
+
+    this.values['signingDate'] =
+      this.values['signingDate'] ?? '';
+
+    this.values['approvedPetCount'] =
+      this.values['approvedPetCount'] ?? '';
+
+    this.resetReview();
+    this.notice.set('');
+    this.error.set('');
+  }
 
   constructor() {
     effect(() => {
@@ -249,6 +300,7 @@ export class Leases {
     }
 
     this.selected.set(p);
+    this.managedFinancials.set(false);
     this.resetReview();
 
     this.error.set('');
@@ -284,13 +336,10 @@ export class Leases {
     this.error.set('');
 
     try {
-      const fields = Object.fromEntries(
-        this.fieldsForProperty().map(
-          ([key]) => [
-            key,
-            (this.values[key] ?? '').trim()
-          ]
-        )
+      const fields = leaseRequestFields(
+        p.property,
+        this.managedFinancials(),
+        this.values
       );
 
       const result = await this.store.api.post<{

@@ -3,6 +3,10 @@
 const {draftObjectName} = require("./leaseDraftObjectStorage");
 const {StoreConflict} = require("./storage");
 
+const {
+  managedLeaseFields
+}=require("./dearbornManagedLeaseFields");
+
 const DRAFTS = "lease-owner-drafts";
 const APPROVALS = "lease-owner-draft-approvals";
 const HASH = /^[a-f0-9]{64}$/;
@@ -34,6 +38,20 @@ function verifiedDraft(row, propertyId, sha256) {
       row.value.status !== "draft-not-sent" || row.value.sent !== false) {
     fail("Immutable draft record invalid", 409);
   }
+  if(Object.hasOwn(row.value,"financialSnapshot")){
+
+    if(propertyId!=="ziegler"){
+      fail("Invalid draft financial snapshot",409);
+    }
+
+    try{
+      managedLeaseFields(row.value.financialSnapshot);
+    }catch{
+      fail("Invalid draft financial snapshot",409);
+    }
+
+  }
+
   return row.value;
 }
 
@@ -77,6 +95,16 @@ class LeaseOwnerReviewWorkflow {
         prepared.downloadAuthorized !== false || !Buffer.isBuffer(prepared.document)) {
       fail("Prepared lease draft is not safe to persist", 409);
     }
+    if(prepared.financialSnapshot){
+
+      if(propertyId!=="ziegler"){
+        fail("Unexpected lease financial snapshot",409);
+      }
+
+      managedLeaseFields(prepared.financialSnapshot);
+
+    }
+
     const object = await this.objects.put({propertyId, document: prepared.document});
     if (object.sha256 !== prepared.sha256 ||
         object.name !== draftObjectName(propertyId, object.sha256) ||
@@ -87,7 +115,13 @@ class LeaseOwnerReviewWorkflow {
       propertyId, sha256: object.sha256, storageReference: object.name,
       engagementId, templateSha256: prepared.templateSha256,
       decisionReference: engagement.handoff.decision.reference,
-      preparedBy: actor.actor, status: "draft-not-sent", sent: false
+      preparedBy: actor.actor, status: "draft-not-sent", sent: false,
+
+      ...(prepared.financialSnapshot?{
+        financialSnapshot:{
+          ...prepared.financialSnapshot
+        }
+      }:{})
     };
     const id = draftId(propertyId, object.sha256);
     const created = await this.store.create(DRAFTS, id, metadata);

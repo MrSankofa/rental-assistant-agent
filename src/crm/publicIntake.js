@@ -8,6 +8,10 @@ const {realIntakeEnabled, validateRealRentalIntake} = require("./realIntake");
 const {turnstileConfigured,verifyRealInquiry} = require("../http/turnstile");
 const {offerStagingShowing}=require("./stagingShowingHandoff");
 const {safeCalendlyLink}=require("./prospectJourney");
+
+const {
+  dearbornTourHandoff
+}=require("./dearbornTourHandoff");
 const {
   detroitSchedulingEnabled,
   detroitTourHandoff
@@ -159,6 +163,41 @@ async function acceptPublicInquiry({env, crm, headers, body, lookupProperty, ver
         }
 
         return receipt;
+      }
+
+      // When managed inventory is enabled, the published
+      // offering controls Dearborn tour handoffs.
+      // Preserve durable intake even when scheduling is closed.
+      if(
+        validated.targetId==="ziegler" &&
+        env.PHASE26_DYNAMIC_INVENTORY_ENABLED==="true"
+      ){
+
+        const nextSteps=await dearbornTourHandoff({
+          crm,validated
+        });
+
+        if(!nextSteps)return receipt;
+
+        try{
+
+          const tourOffered=await offerRealTour(
+            crm,validated
+          );
+
+          return tourOffered
+            ?{...receipt,nextSteps}
+            :receipt;
+
+        }catch{
+
+          console.error(
+            "Dearborn tour handoff requires staff review"
+          );
+
+          return receipt;
+
+        }
       }
 
       const tourOffered = await offerRealTour(crm,validated);
