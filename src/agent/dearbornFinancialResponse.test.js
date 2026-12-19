@@ -101,7 +101,7 @@ describe("Dearborn Heights deterministic responses",()=>{
       "What holding deposit is required?"
     );
 
-    expect(answer).toMatch(/holding deposit.*not confirmed/i);
+    expect(answer).toMatch(/no holding deposit is required/i);
   });
 
   test("keeps cleaning provision in draft status",()=>{

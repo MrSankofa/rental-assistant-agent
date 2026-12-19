@@ -120,8 +120,9 @@ function renderDearbornResponse({
 
   if(wantsHolding){
     sections.push(
-      "A holding deposit policy is not confirmed. "+
-      "Staff must confirm any special arrangement."
+      "No holding deposit is required for Dearborn Heights. "+
+      "The applicable rent and security deposit are due "+
+      "at lease signing after approval."
     );
   }
 

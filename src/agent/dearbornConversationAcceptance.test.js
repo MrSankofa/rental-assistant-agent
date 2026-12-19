@@ -161,7 +161,7 @@ describe("Dearborn Heights realistic conversations",()=>{
     expect(answer).toContain("$1,550");
 
     expect(answer).toMatch(
-      /holding deposit.*not confirmed/i
+      /no holding deposit is required/i
     );
 
   });
